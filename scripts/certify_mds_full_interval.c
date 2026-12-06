@@ -31,7 +31,10 @@
  *   When libmpfr is installed, swapping log_hi/log_lo/exp_hi/exp_lo to MPFR yields a formal
  *   correctly-rounded certificate without algorithmic changes.
  *
- * Compile: clang -O3 -Wall -Wextra -frounding-math scripts/certify_mds_full_interval.c -lm -o scripts/certify_mds_full_interval
+ * Compile (pure-C fallback with FE_TONEAREST-guarded 2-ULP libm envelopes):
+ *   clang -O3 -Wall -Wextra -frounding-math scripts/certify_mds_full_interval.c -lm -o scripts/certify_mds_full_interval
+ * Compile (formal 128-bit correctly-rounded MPFR mode):
+ *   clang -O3 -Wall -Wextra -frounding-math -DUSE_MPFR scripts/certify_mds_full_interval.c -lmpfr -lgmp -lm -o scripts/certify_mds_full_interval
  */
 
 #include <stdio.h>
@@ -39,24 +42,81 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#include <float.h>
 #include <fenv.h>
 #include <assert.h>
 
 #pragma STDC FENV_ACCESS ON
 
-/* 2-ULP conservative envelopes around libm log/exp to protect against non-CR libm */
+#ifdef USE_MPFR
+#include <mpfr.h>
+/* 128-bit correctly-rounded MPFR transcendental bounds -> exact directed double */
 static inline double log_hi(double x) {
+    mpfr_t mx, mr;
+    mpfr_init2(mx, 128); mpfr_init2(mr, 128);
+    mpfr_set_d(mx, x, MPFR_RNDN);
+    mpfr_log(mr, mx, MPFR_RNDU);
+    double r = mpfr_get_d(mr, MPFR_RNDU);
+    mpfr_clear(mx); mpfr_clear(mr);
+    return r;
+}
+static inline double log_lo(double x) {
+    mpfr_t mx, mr;
+    mpfr_init2(mx, 128); mpfr_init2(mr, 128);
+    mpfr_set_d(mx, x, MPFR_RNDN);
+    mpfr_log(mr, mx, MPFR_RNDD);
+    double r = mpfr_get_d(mr, MPFR_RNDD);
+    mpfr_clear(mx); mpfr_clear(mr);
+    return r;
+}
+static inline double exp_hi(double x) {
+    mpfr_t mx, mr;
+    mpfr_init2(mx, 128); mpfr_init2(mr, 128);
+    mpfr_set_d(mx, x, MPFR_RNDN);
+    mpfr_exp(mr, mx, MPFR_RNDU);
+    double r = mpfr_get_d(mr, MPFR_RNDU);
+    mpfr_clear(mx); mpfr_clear(mr);
+    return (r > 0.0) ? r : nextafter(0.0, INFINITY);
+}
+#else
+/*
+ * Pure-C fallback: temporarily switches to FE_TONEAREST around libm log()/exp() so
+ * glibc / libsystem_m polynomials always execute in their designed rounding mode,
+ * then applies conservative 2-ULP nextafter() envelopes and restores the caller mode.
+ */
+static inline double log_hi(double x) {
+    int prev = fegetround();
+    if (prev != FE_TONEAREST) fesetround(FE_TONEAREST);
     double v = log(x);
+    if (prev != FE_TONEAREST) fesetround(prev);
     return nextafter(nextafter(v, INFINITY), INFINITY);
 }
 static inline double log_lo(double x) {
+    int prev = fegetround();
+    if (prev != FE_TONEAREST) fesetround(FE_TONEAREST);
     double v = log(x);
+    if (prev != FE_TONEAREST) fesetround(prev);
     return nextafter(nextafter(v, -INFINITY), -INFINITY);
 }
 static inline double exp_hi(double x) {
     if (x < -745.0) return nextafter(0.0, INFINITY);
+    int prev = fegetround();
+    if (prev != FE_TONEAREST) fesetround(FE_TONEAREST);
+    double v = exp(x);
+    if (prev != FE_TONEAREST) fesetround(prev);
+    return nextafter(nextafter(v, INFINITY), INFINITY);
+}
+#endif
+
+/* Fast batched helper: caller guarantees FE_TONEAREST is already active (or USE_MPFR) */
+static inline double exp_hi_in_nearest(double x) {
+#ifdef USE_MPFR
+    return exp_hi(x);
+#else
+    if (x < -745.0) return nextafter(0.0, INFINITY);
     double v = exp(x);
     return nextafter(nextafter(v, INFINITY), INFINITY);
+#endif
 }
 
 static double *lg_lo = NULL, *lg_hi = NULL;
@@ -448,6 +508,8 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
     double *lc_nb_lo = (double *)malloc((size_t)(n + 1) * sizeof(double));
     for (int b = m_lo; b <= m_hi; b += 2) lc_nb_lo[b] = lcomb_lo(n, b);
 
+    int *w_buf = (int *)malloc((size_t)(n + 1) * sizeof(int));
+    double *lpi_buf = (double *)malloc((size_t)(n + 1) * sizeof(double));
     fesetround(FE_UPWARD);
     double eps_t12_skip = 0.0;
     const double exp_m700_hi = exp_hi(-700.0);
@@ -464,6 +526,7 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
             if (i_pk < i_lo) i_pk = i_lo;
             if (i_pk > i_hi) i_pk = i_hi;
 
+            int n_batch = 0;
             for (int dir = -1; dir <= 1; dir += 2) {
                 int i = (dir == -1) ? i_pk : (i_pk + 1);
                 while (i >= i_lo && i <= i_hi) {
@@ -483,19 +546,22 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
                             continue;
                         }
                     }
-                    double c = pab * exp_hi(lpi);
-                    pr_t12_hi[a + b - 2 * i] += c;
-                    if (mono_ok && c <= 1e-305 && abs(i - i_pk) > 30) {
-                        int rem_cnt = (dir == 1) ? (i_hi - i) : (i - i_lo);
-                        if (rem_cnt > 0) eps_t12_skip += (double)rem_cnt * c;
-                        break;
-                    }
+                    w_buf[n_batch] = a + b - 2 * i;
+                    lpi_buf[n_batch] = lpi;
+                    n_batch++;
                     i += dir;
                 }
             }
+            if (n_batch > 0) {
+                /* Batch exp_hi in FE_TONEAREST to avoid inner-loop fesetround pipeline flushes */
+                fesetround(FE_TONEAREST);
+                for (int t = 0; t < n_batch; t++) lpi_buf[t] = exp_hi_in_nearest(lpi_buf[t]);
+                fesetround(FE_UPWARD);
+                for (int t = 0; t < n_batch; t++) pr_t12_hi[w_buf[t]] += pab * lpi_buf[t];
+            }
         }
     }
-    free(lc_nb_lo);
+    free(w_buf); free(lpi_buf); free(lc_nb_lo);
 
     /* Stage 4b: add e (weight we) */
     double *pr_ep_hi = (double *)calloc((size_t)(n + 1), sizeof(double));
@@ -645,12 +711,14 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
     double lmain_hi = log_hi(mds_main_hi);
     fesetround(FE_UPWARD);
     double log2_main_hi = (lmain_hi < 0.0) ? (lmain_hi / ln2_hi) : (lmain_hi / ln2_lo);
+    double log2_main_ceil4 = ceil(log2_main_hi * 10000.0) / 10000.0;
+    assert(log2_main_ceil4 >= log2_main_hi);
 
     fesetround(FE_TONEAREST);
-    printf("%-6s (n=%5d, w=%3d, wr=%3d, target=-%d): log2(DFR_total) <= %.4f [hex %a]\n",
+    printf("%-6s (n=%5d, w=%3d, wr=%3d, lambda=%d): log2(DFR_total) <= %.4f [hex %a]\n",
            name, n, w, wr, target_bits, log2_ceil4, log2_total_hi);
     printf("       DFR_main_hi=%.6e (log2<=%.4f) | eps_m_chernoff=%.3e | eps_chain_hi=%.3e | sum_tr_hi=%.12f\n",
-           mds_main_hi, log2_main_hi, eps_m_hi, eps_chain_hi, sum_tr_hi);
+           mds_main_hi, log2_main_ceil4, eps_m_hi, eps_chain_hi, sum_tr_hi);
     fflush(stdout);
 
     free(a_hi); free(cur); free(nxt); free(log_cur_hi); free(log_bin_rem_hi); free(log_bin_N_lo);
@@ -658,10 +726,22 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
 }
 
 int main(void) {
+    /* P2-1 FTZ guard: verify gradual underflow under FE_UPWARD (fails if compiled with -ffast-math / FTZ) */
+    fesetround(FE_UPWARD);
+    volatile double tiny = DBL_TRUE_MIN;
+    volatile double prod = tiny * tiny;
+    assert(prod > 0.0);
+    fesetround(FE_TONEAREST);
+
     printf("====================================================================================================================\n");
-    printf("Boss #1 (Red-Team Hardened v2): Full-Chain Interval Certificate (ZERO Fourier, Chernoff Tail, Log-Space Inner)\n");
+#ifdef USE_MPFR
+    printf("Boss #1 (Red-Team Hardened v2.1, 128-bit MPFR Mode): Full-Chain Interval Certificate\n");
+#else
+    printf("Boss #1 (Red-Team Hardened v2.1, FE_TONEAREST-Guarded 2-ULP Fallback): Full-Chain Interval Certificate\n");
+#endif
     printf("====================================================================================================================\n");
-    certify_full_instance("HQC-1", 17669, 46, 16, 384, 192,  67,  76,  76, 0.3449351135,  520, 127);
+    /* Note: HQC v5.1 Table 8 lists DFR target < 2^-127 for HQC-1 (security parameter lambda = 128) */
+    certify_full_instance("HQC-1", 17669, 46, 16, 384, 192,  67,  76,  76, 0.3449351135,  520, 128);
     certify_full_instance("HQC-3", 35851, 56, 17, 640, 320, 101, 114, 114, 0.3635655854,  880, 192);
     certify_full_instance("HQC-5", 57637, 90, 30, 640, 320, 132, 150, 150, 0.3749734313, 1280, 256);
     printf("====================================================================================================================\n");

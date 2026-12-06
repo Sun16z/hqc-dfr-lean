@@ -25,6 +25,7 @@
 \newtheorem{remark}[theorem]{Remark}
 
 \newcommand{\F}{\mathbb{F}}
+\newcommand{\R}{\mathbb{R}}
 \newcommand{\Z}{\mathbb{Z}}
 \newcommand{\Q}{\mathbb{Q}}
 \newcommand{\E}{\mathbb{E}}
@@ -37,80 +38,104 @@
 \newcommand{\dRM}{\mathrm{dRM}}
 \newcommand{\RS}{\mathrm{RS}}
 \newcommand{\DFR}{\mathrm{DFR}}
+\newcommand{\msb}{\mathrm{msb}}
 
 \title{\textbf{Beyond Global Syndrome-Weight Variance:\\
-Local Secret-Key Spectra and Decoder Geometry in HQC}}
+Local Secret-Key Spectra, Decoder Geometry, and Certified Model~2 Bounds in HQC}}
 
 \author{
-  Chi-Hsien Hsieh\thanks{Independent researcher. Contact: \texttt{bigchisan@gmail.com}. Artifact repository: \texttt{hqc-dfr-lean} (commit \texttt{a6c6058}, Lean \texttt{4.37.0-rc1}).}
+  Chi-Hsien Hsieh\thanks{Independent researcher. Contact: \texttt{bigchisan@gmail.com}. Artifact repository: \texttt{hqc-dfr-lean} (Lean \texttt{4.37.0-rc1}).}
 }
 
-\date{December 6, 2026}
+\date{December 7, 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Sound decryption failure rate (DFR) bounds for the NIST-selected post-quantum key encapsulation mechanism HQC (v5.1, October 2026) underpin its Fujisaki--Okamoto IND-CCA2 security reduction. Standard analyses rely on message-independence heuristics, weight-equivalence reductions across error vectors, and global syndrome-weight approximations. In this work, we combine pure-kernel formal verification in Lean~\texttt{4.37.0-rc1} (46 audited theorems depending solely on \texttt{[propext, Classical.choice, Quot.sound]}) with exact Walsh--Hadamard analysis and rare-event Monte Carlo experiments to examine HQC's decoder geometry and key-conditioned failure dispersion.
+Sound decryption failure rate (DFR) bounds for the NIST-selected post-quantum key encapsulation mechanism HQC (v5.1, October 2026) underpin its Fujisaki--Okamoto IND-CCA2 security reduction. Standard analyses rely on message-independence heuristics, weight-equivalence reductions across error vectors, uncertified Fourier-grid numerical approximations, and global syndrome-weight variance estimates. In this work, we combine pure-kernel formal verification in Lean~\texttt{4.37.0-rc1} (46 audited theorems depending solely on \texttt{[propext, Classical.choice, Quot.sound]}), exact Walsh--Hadamard analysis, full-chain outward-rounded interval certification, and rare-event Monte Carlo experiments to audit HQC's decoder geometry, Model~2 MDS bounds, and key-conditioned failure dispersion.
 
-First, we construct a zero-stitching, end-to-end deterministic three-way counterexample in the ideal fixed-weight HQC-1 algebraic model that simultaneously refutes pointwise message-independence, pointwise weight-equivalence across error vectors of identical weight (contrasting with the radial-symmetry assumption of Spec~Section~6.1.5, Lemma~6.2, printed p.~60 / PDF p.~64), and the implication $F \Rightarrow D$ between inner-block error count and outer Reed--Solomon failure. Second, we derive and differentially verify (0 mismatches across 21,000 blocks) an exact single-WHT uniform-message inner failure probability $q_i(e_i) = 1 - 2^{-|H|}$, supported by Lean~4 proofs of odd-repetition Walsh non-vanishing and the core bitwise tie-breaking identity $m < (m \oplus j) \iff \mathrm{bit}_k(m) = 0$. Third, we prove algebraically that the global cyclic autocorrelation sum $\sum_{d=1}^{n-1} A_x(d) = |x|(|x|-1)$ is key-invariant across all fixed-weight keys, explaining why the global syndrome-weight variance $\Vmtv$ of Mesnard--Tillich--Vasseur (ePrint~2025/2218, PQCrypto~2026) exhibits near-zero first-order key dispersion ($R^2 = 0.0001$), whereas our truncated triangular-kernel intra-block invariant $\Sintra$ (and its exact hypergeometric counterpart $\Vintra$) is near-orthogonal to $\Vmtv$ (sample $r(\Vintra, \Vmtv) = +0.0041$) yet explains $77.4\%$ of per-key inner-block DFR variance ($\Delta R^2 = +0.7740$). Finally, using Rao--Blackwellized tilted swap MCMC and zero-inclusive log-link quasi-likelihood at the Model~2 maximizer $\widehat{W}^\star = 6454$, we measure multiplicative scaling of low-order joint moments $Q_1, Q_2, Q_3$ with cross-key leave-one-key-out Jackknife standard errors, estimate an empirical 50,000-key MGF dispersion of $\widehat{J} = +1.1255$ bits ($95\%$ bootstrap CI $[+0.9850, +1.2806]$) under an explicit 16th-power extrapolation model, and validate out-of-sample generalization on 15 independent random keys (window-aligned zero-refit predictive $R^2 = 0.6196$). We emphasize that $\widehat{J}$ is a model-dependent key-dispersion proxy extrapolated from moments measured only at orders $k \le 3$, not a certified bound on the DFR.
+First, we construct a zero-stitching, end-to-end deterministic three-way counterexample in the ideal fixed-weight HQC-1 algebraic model that simultaneously refutes pointwise message-independence, pointwise weight-equivalence across equal-weight error vectors (contrasting with the radial-symmetry assumption of Spec~Section~6.1.5, Lemma~6.2, printed p.~60 / PDF p.~64), and the implication $F \Rightarrow D$ between inner-block error count and outer Reed--Solomon failure. Second, we prove and differentially verify (0 mismatches across 21,000 blocks) an exact single-WHT uniform-message inner failure probability $q_i(e_i) = 1 - 2^{-|H(e_i)|}$, supported by Lean~4 proofs of odd-repetition Walsh non-vanishing and the core bitwise tie-breaking equivalence $m < (m \oplus j) \iff \mathrm{bit}_k(m) = 0$. Third, we eliminate both Fourier-grid cancellation and silent tail truncation from Model~2 MDS upper-bound computation via nonnegative polynomial convolution in the truncated ring $\R_{\ge 0}[X]/(X^L)$, a bivariate generating-function Chernoff bound for omitted Eq.~(8) tails, and log-space inner convolution, certifying $\log_2(\DFR_{\mathrm{total}}) \le -128.3600$ (HQC-1), $-196.6955$ (HQC-3), and $-257.5679$ (HQC-5) with omitted-chain probability mass bounded below $10^{-151}$--$10^{-234}$ and dual 128-bit MPFR / \texttt{FE\_TONEAREST}-guarded 2-ULP support. Fourth, we prove algebraically that the global cyclic autocorrelation sum $\sum_{d=1}^{n-1} A_x(d) = |x|(|x|-1)$ is key-invariant across all fixed-weight keys, explaining why the global syndrome-weight variance $\Vmtv$ of Mesnard--Tillich--Vasseur (ePrint~2025/2218, PQCrypto~2026) exhibits near-zero first-order key dispersion ($R^2 = 0.0001$), whereas our truncated triangular-kernel intra-block invariant $\Sintra$ (and its exact hypergeometric counterpart $\Vintra$) is near-orthogonal to $\Vmtv$ ($r = +0.0041$) yet explains $77.4\%$ of per-key inner-block DFR variance. Finally, using Rao--Blackwellized tilted swap MCMC and zero-inclusive log-link quasi-likelihood at $W = 6454$, we measure multiplicative scaling of low-order joint moments $Q_1, Q_2, Q_3$ with paired leave-one-key-out Jackknife standard errors, validate out-of-sample generalization on 15 independent random keys (window-aligned zero-refit $R^2 = 0.6196$), and quantify fixed-message tie bias on constructive legal $\RS[46, 16, 31]$ codewords achieving up to $+2.9267 \pm 0.0293$ bits (OOS $+2.9027$ bits) and $+3.2437 \pm 0.0572$ bits (OOS $+2.8599$ bits) in unified cross-key 16th-power inner-block dispersion proxy relative to uniform messages. We emphasize throughout that 16th-power inner-block proxies are model-dependent dispersion diagnostics and must not be added directly to Model~2 MDS bounds as proof of an outer Reed--Solomon DFR breach.
 \end{abstract}
 
-\noindent\textbf{Keywords:} HQC, Post-Quantum Cryptography, Decryption Failure Rate, Lean~4, Walsh--Hadamard Transform, Weak Keys, Quasi-Cyclic Codes.
+\noindent\textbf{Keywords:} HQC, Post-Quantum Cryptography, Decryption Failure Rate, Lean~4, Walsh--Hadamard Transform, Interval Certification, Weak Keys, Quasi-Cyclic Codes.
 
 % ============================================================================
 \section{Introduction}
 \label{sec:intro}
 % ============================================================================
 
-Hamming Quasi-Cyclic (HQC)~\cite{HQCSpec2026} was selected by NIST for standardization as a code-based post-quantum Key Encapsulation Mechanism (KEM). Because HQC-PKE has a nonzero decryption failure rate (DFR), the Fujisaki--Okamoto (FO) transformation~\cite{HHK17} requires the DFR to remain below $2^{-\lambda}$ ($\lambda \in \{128, 192, 256\}$ for HQC-1, HQC-3, and HQC-5, respectively) to prevent decryption-failure key-recovery attacks~\cite{GJS16}. Achieving cryptographically sound DFR bounds at $2^{-128}$ to $2^{-256}$ cannot rely on direct unbiased simulation; it depends on exact mathematical reductions from the structured quasi-cyclic error distribution to tractable combinatorial bounds.
+Hamming Quasi-Cyclic (HQC)~\cite{HQCSpec2026} was selected by NIST for standardization as a code-based post-quantum Key Encapsulation Mechanism (KEM). Because HQC-PKE exhibits a nonzero decryption failure rate (DFR), the Fujisaki--Okamoto (FO) transformation~\cite{HHK17} requires the DFR to remain strictly below $2^{-\lambda}$ (or the specification's explicit target bound, e.g.\ $2^{-127}$ in Table~8 for HQC-1 alongside security parameter $\lambda = 128$, $2^{-192}$ for HQC-3, and $2^{-256}$ for HQC-5) to preclude decryption-failure key-recovery attacks~\cite{GJS16}. At probabilities between $2^{-128}$ and $2^{-256}$, direct unbiased Monte Carlo simulation is infeasible; security therefore depends on exact mathematical reductions from the structured quasi-cyclic error distribution to tractable combinatorial upper bounds, together with numerically certified evaluation of those bounds.
 
-Two subtle structural phenomena complicate these reductions:
+Three structural phenomena complicate existing HQC DFR analyses:
 \begin{enumerate}
-  \item \textbf{Asymmetric decoder geometry.} HQC's inner duplicated Reed--Muller decoder $\dRM(1,7)$ breaks ties between equal maximum Hadamard peaks by selecting the smallest index (`first-peak` tie-breaking, Spec~pp.~34--37). This breaks codeword translation invariance: decryption failure depends on the message $m$ and on the cyclic positions of inner-block failures relative to the systematic message coordinates of the outer Reed--Solomon code.
-  \item \textbf{Local secret-key clustering.} Because the PKE decryption error $e = x \cdot r_2 - y \cdot r_1 + e'$ is generated by cyclic convolutions with the fixed secret key $(x, y)$, distinct keys induce distinct intra-block bit-error correlation structures. While recent work by Mesnard, Tillich, and Vasseur (MTV)~\cite{MTV25} analyzed key-conditioned \emph{global} syndrome-weight variance $\Vmtv = \Var(W_{\mathrm{global}} \mid x, y)$, the concatenated HQC decoder operates blockwise on $B$-bit $\dRM$ blocks ($B = 384$ for HQC-1; $B = 640$ for HQC-3/5), where local intra-block lags $1 \le d < B$ govern block-weight variance.
+  \item \textbf{Asymmetric decoder geometry.} HQC's inner duplicated Reed--Muller decoder $\dRM(1,7)$ breaks ties between equal maximum Hadamard peaks by selecting the smallest index (\texttt{first-peak} tie-breaking, Spec~pp.~34--37). This breaks codeword translation invariance: decryption failure depends on the message $m$ and on the cyclic positions of inner-block failures relative to the systematic message coordinates of the outer Reed--Solomon code.
+  \item \textbf{Numerical certification gaps in Model~2.} Evaluating the Model~2 MDS upper bound requires computing the conditional odd-entry weight distribution of cyclic products (Spec~Eq.~(8)), propagating hypergeometric weight transitions, and convolving inner-block failure generating functions. Standard scripts rely on floating-point Fourier grids (subject to $\cos/\mathrm{atan2}$ cancellation), round-to-nearest transcendental calls, and silent underflow cutoffs that cannot yield a rigorous upper bound.
+  \item \textbf{Local secret-key clustering.} Because the PKE decryption error $e = x \cdot r_2 - y \cdot r_1 + e_1$ is generated by cyclic convolutions with the fixed secret key $(x, y)$, distinct keys induce distinct intra-block bit-error correlation structures. While Mesnard, Tillich, and Vasseur (MTV)~\cite{MTV25} analyzed key-conditioned \emph{global} syndrome-weight variance $\Vmtv = \Var(W_{\mathrm{global}} \mid x, y)$, the concatenated HQC decoder operates blockwise on $B$-bit $\dRM$ blocks ($B = 384$ for HQC-1; $B = 640$ for HQC-3/5), where local intra-block lags $1 \le d < B$ govern block-weight variance.
 \end{enumerate}
 
 \subsection{Contributions}
-This paper makes four concrete, machine-checked and reproducible contributions (archived in \texttt{hqc-dfr-lean}, commit \texttt{a6c6058}):
+This paper makes five machine-checked, certified, and independently reproducible contributions (archived in \texttt{hqc-dfr-lean}):
 \begin{itemize}
-  \item \textbf{Zero-stitching Lean~4 three-way counterexample (Section~\ref{sec:witness}).} We formalize HQC-1's literal cyclic convolution in $\F_2[X]/(X^{17669}-1)$, 46-block slicing, bit-exact $\dRM(1,7)$ decoder, and $\F_{256}$ / $\RS[46, 16, 31]$ decoder in Lean~\texttt{4.37.0-rc1}. Without \texttt{sorry}, \texttt{native\_decide}, or custom axioms, the Lean kernel verifies a single fixed-weight witness $(x, y, r_1, r_2, e_1)$ that simultaneously refutes pointwise message-independence, pointwise weight-equivalence across equal-weight error vectors, and $F \Rightarrow D$, alongside an unconditional algebraic theorem (\texttt{systematic\_errors\_exceed\_degree\_uncorrectable}) over any field.
-  \item \textbf{Exact 1-WHT uniform-message inner failure formula (Section~\ref{sec:walsh}).} For any block error vector $e_i \in \F_2^B$, we derive the exact uniform-message failure probability $q_i(e_i) = 1 - 2^{-|H|}$ computable in one 7-stage Walsh--Hadamard transform, prove odd-repetition Walsh non-vanishing (\texttt{odd\_rep\_walsh\_nonzero}) and the core bitwise tie-breaking equivalence (\texttt{lt\_xor\_iff\_bit\_zero}) in Lean~4, and differentially verify $q_i(e_i)$ against brute-force 256-message enumeration across 21,000 blocks with zero mismatches.
+  \item \textbf{Zero-stitching Lean~4 three-way counterexample (Section~\ref{sec:witness}).} We formalize HQC-1's literal cyclic convolution in $\F_2[X]/(X^{17669}-1)$, 46-block slicing, bit-exact $\dRM(1,7)$ decoder, and $\F_{256}$ / $\RS[46, 16, 31]$ decoder in Lean~\texttt{4.37.0-rc1}. Without \texttt{sorry}, \texttt{native\_decide}, or custom axioms, the Lean kernel verifies a single fixed-weight witness $(x, y, r_1, r_2, e_1)$ simultaneously refuting pointwise message-independence, pointwise weight-equivalence across equal-weight error vectors, and $F \Rightarrow D$, alongside an unconditional algebraic theorem (\texttt{systematic\_errors\_exceed\_degree\_uncorrectable}) over any field.
+  \item \textbf{Exact 1-WHT uniform-message inner failure formula (Section~\ref{sec:walsh}).} For any block error vector $e_i \in \F_2^B$, we prove the exact uniform-message failure probability $q_i(e_i) = 1 - 2^{-|H(e_i)|}$ computable in a single 7-stage Walsh--Hadamard transform, prove odd-repetition Walsh non-vanishing (\texttt{odd\_rep\_walsh\_nonzero}) and the bitwise tie-breaking characterization (\texttt{lt\_xor\_iff\_bit\_zero}) in Lean~4, and differentially verify $q_i(e_i)$ against brute-force 256-message decoding across 21,000 blocks with zero mismatches.
+  \item \textbf{Full-chain zero-Fourier interval certification of Model~2 MDS bounds (Section~\ref{sec:boss1}).} We prove a self-contained lemma justifying the exact uniform-message inner coefficients $127$ and $254$ without multi-tie independence assumptions, eliminate Fourier-grid cancellation via nonnegative truncated-ring polynomial convolution in $\R_{\ge 0}[X]/(X^L)$ with tracked $\ell_1$ tail mass, prove a bivariate generating-function Chernoff bound for omitted Eq.~(8) tails, eliminate inner-convolution underflow cutoffs via log-space summation, and certify $\log_2(\DFR_{\mathrm{total}}) \le -128.3600$ (HQC-1), $-196.6955$ (HQC-3), and $-257.5679$ (HQC-5) with dual 128-bit MPFR and \texttt{FE\_TONEAREST}-guarded 2-ULP fallback support.
   \item \textbf{Global sum invariance vs.\ local intra-block spectrum $\Sintra$ (Section~\ref{sec:spectrum}).} We prove in Lean~4 that $\sum_{d=1}^{n-1} A_x(d) = |x|(|x|-1)$ for every weight-$|x|$ key (\texttt{cyclic\_autocorr\_sum\_fixed\_weight}), explaining why $\Vmtv$ carries almost zero key-level signal for block DFR ($R^2 = 0.0001$). By contrast, our triangular-kernel local invariant $\Sintra(x, y)$ (and its exact hypergeometric counterpart $\Vintra$) is near-orthogonal to $\Vmtv$ ($r = +0.0041$) while explaining $77.4\%$ of per-key uniform-message inner-block DFR variance across 200 HQC-1 keys (36.8M $\dRM$ blocks).
-  \item \textbf{Rare-event joint moments $Q_1, Q_2, Q_3$ and out-of-sample validation (Section~\ref{sec:rare}).} At the numerically identified Model~2 maximizer $\widehat{W}^\star = 6454$, we perform Rao--Blackwellized tilted swap MCMC with zero-inclusive log-link quasi-likelihood (0\% dropped slices) and cross-key leave-one-key-out (LOO) Jackknife standard errors. We confirm multiplicative scaling $Q_k(W, z) \approx A_k(W) e^{k c_1(W) z}$ for $k = 1, 2, 3$, quantify an empirical 50,000-key MGF dispersion proxy of $\widehat{J} = +1.1255$ bits ($95\%$ bootstrap CI $[+0.9850, +1.2806]$), and validate zero-refit out-of-sample generalization on 15 independent random keys (window-aligned $R^2 = 0.6196$).
+  \item \textbf{Rare-event joint moments $Q_1, Q_2, Q_3$, constructive legal RS witnesses, and OOS validation (Sections~\ref{sec:rare} and~\ref{sec:boss2}).} At $W = 6454$, Rao--Blackwellized tilted swap MCMC with zero-inclusive log-link quasi-likelihood confirms multiplicative scaling $Q_k(W, z) \approx A_k(W) e^{k c_1(W) z}$ for $k = 1, 2, 3$ with paired cross-key LOO Jackknife standard errors and 15-key zero-refit out-of-sample $R^2 = 0.6196$. Extending the same pipeline to constructive, 30-syndrome-verified legal $\RS[46,16,31]$ codewords ($m_{\mathrm{opt}}$ at $79.32\%$ tie loss and $m_{\mathrm{sa}}$ at $82.32\%$ tie loss), we measure unified cross-key 16th-power inner-block dispersion proxy shifts of $+2.9267 \pm 0.0293$ bits (OOS $+2.9027$ bits) and $+3.2437 \pm 0.0572$ bits (OOS $+2.8599$ bits) relative to uniform messages.
 \end{itemize}
 
 \subsection{Related Work}
-Mesnard, Tillich, and Vasseur~\cite{MTV25} (updated April 2026, PQCrypto~2026) analyzed the key-conditioned global syndrome-weight distribution in BIKE and HQC; our Section~\ref{sec:spectrum} reproduces their reported HQC-1 cross-key standard deviation (\texttt{10.5845} vs.\ \texttt{10.59}) and isolates the near-orthogonal local intra-block invariant $\Sintra$ that governs actual block-decoding failure dispersion. Independently, informal verification notes by Maino (\texttt{pq-verify}, October 2026) observed that HQC's first-peak tie-breaking breaks codeword translation symmetry, and Kirtchakov~\cite{Kirtchakov26} (Part~Q, v0.21.1, December 2026) analyzed fixed-message $a/127$ two-way tie bias and derived Model~2 lower bounds on the concatenated event $F$ ($\ge t+1$ inner-block failures) under a \emph{fixed non-zero message} ($2^{-126.3862}$ for HQC-1 and $2^{-255.5487}$ for HQC-5). Because Kirtchakov's lower bounds evaluate fixed-message tie-biased $\Pr[F]$ whereas our Table~\ref{tab:mds_max} estimates the \emph{uniform-message} symmetric MDS Model~2 union bound ($2^{-128.36}$ for HQC-1), the ordering $2^{-126.39} > 2^{-128.36}$ reflects fixed-message tie bias versus uniform-message averaging (not a contradiction). Our work complements these studies with (i) a pure-kernel Lean~4 end-to-end deterministic three-way counterexample, (ii) the exact 1-WHT uniform-message failure probability $q_i(e_i) = 1 - 2^{-|H|}$, and (iii) key-conditioned rare-event $Q_1, Q_2, Q_3$ and out-of-sample measurements.
+Mesnard, Tillich, and Vasseur~\cite{MTV25} (updated April 2026, PQCrypto~2026) analyzed the key-conditioned global syndrome-weight distribution in BIKE and HQC; our Section~\ref{sec:spectrum} reproduces their reported HQC-1 cross-key standard deviation (\texttt{10.5845} vs.\ \texttt{10.59}) and isolates the near-orthogonal local intra-block invariant $\Sintra$ that governs actual block-decoding failure dispersion. Independently, informal verification notes by Maino (\texttt{pq-verify}, October 2026) observed that HQC's first-peak tie-breaking breaks codeword translation symmetry, and Kirtchakov~\cite{Kirtchakov26} (Part~Q, v0.21.1, December 2026) analyzed fixed-message $a/127$ two-way tie bias and derived Model~2 lower bounds on the concatenated event $F$ ($\ge t+1$ inner-block failures) under a \emph{fixed non-zero message} ($2^{-126.3862}$ for HQC-1 and $2^{-255.5487}$ for HQC-5). Because Kirtchakov's lower bounds evaluate fixed-message tie-biased $\Pr[F]$ whereas our Section~\ref{sec:boss1} certifies the \emph{uniform-message} symmetric MDS Model~2 union bound ($2^{-128.3600}$ for HQC-1), the ordering $2^{-126.39} > 2^{-128.36}$ reflects fixed-message tie bias versus uniform-message averaging rather than a contradiction. Our work complements these studies with (i) a pure-kernel Lean~4 end-to-end deterministic three-way counterexample, (ii) the exact 1-WHT uniform-message failure probability $q_i(e_i) = 1 - 2^{-|H(e_i)|}$, (iii) a full-chain zero-Fourier interval certificate for Model~2, and (iv) key-conditioned rare-event $Q_1, Q_2, Q_3$, constructive legal RS witness, and out-of-sample measurements.
 
 % ============================================================================
-\section{Preliminaries and HQC Decoder Geometry}
+\section{Preliminaries and HQC v5.1 Decoder Geometry}
 \label{sec:prelim}
 % ============================================================================
 
 Let $\mathcal{R} = \F_2[X]/(X^n - 1)$ for prime $n$. In HQC-PKE~\cite{HQCSpec2026}, the secret key consists of sparse vectors $(x, y) \in \mathcal{R}^2$ of fixed Hamming weight $w$, and encryption samples $(r_1, r_2, e_1) \in \mathcal{R}^3$ of fixed weights $(w_r, w_r, w_e)$. Decryption recovers a noisy codeword $v - u \cdot y = \mathrm{Encode}(m) + e$, where the decryption error vector is
 \begin{equation}
+\label{eq:hqc_err}
   e = x \cdot r_2 - y \cdot r_1 + e_1 \in \mathcal{R},
 \end{equation}
-truncated to its first $N_{\mathrm{trunc}} = n_1 B$ coordinates and partitioned into $n_1$ consecutive inner blocks $e^{(0)}, \dots, e^{(n_1 - 1)} \in \F_2^B$. Table~\ref{tab:params} summarizes the v5.1 parameter sets.\footnote{All parameters (Table~8 of the spec), bit-order conventions, and section/page references in this paper refer verbatim to \texttt{hqc\_specifications\_2026\_10\_12.pdf} (HQC v5.1, dated 2026-10-12, SHA-256 \texttt{009703472472887e\allowbreak ed33551df2dab5df\allowbreak d8c0bd1a98ec9440\allowbreak 68b6a5679de5a9d5}~\cite{HQCSpec2026}). Readers comparing against earlier round-4 drafts should note that v5.1 increments each fixed weight $(w, w_r, w_e)$ by $+1$ (e.g.\ HQC-1 uses $w=67, w_r=w_e=76$ rather than $66, 75$).}
+truncated to its first $N_{\mathrm{trunc}} = n_1 B$ coordinates (discarding $\ell = n - N_{\mathrm{trunc}}$ trailing bits) and partitioned into $n_1$ consecutive inner blocks $e^{(0)}, \dots, e^{(n_1 - 1)} \in \F_2^B$. Table~\ref{tab:params} summarizes the NIST HQC v5.1 parameter sets.\footnote{All parameters (Spec~Table~8, p.~44), bit-order conventions, and section/page references in this paper refer verbatim to \texttt{hqc\_specifications\_2026\_10\_12.pdf} (HQC v5.1, dated 2026-10-12, SHA-256 \texttt{009703472472887e\allowbreak ed33551df2dab5df\allowbreak d8c0bd1a98ec9440\allowbreak 68b6a5679de5a9d5}~\cite{HQCSpec2026}). Note that v5.1 uses $(w, w_r, w_e) = (67, 76, 76)$, $(101, 114, 114)$, and $(132, 150, 150)$ for HQC-1, HQC-3, and HQC-5, respectively.}
 
 \begin{table}[ht]
 \centering
-\caption{NIST HQC v5.1 (2026-10-12) parameters and concatenated code geometry.}
+\caption{NIST HQC v5.1 (2026-10-12) parameters, concatenated code geometry, Table~8 DFR targets, and Table~16 Model~2 estimates.}
 \label{tab:params}
-\begin{tabular}{@{}lccccccccc@{}}
+\small
+\begin{tabular}{@{}lcccccccccc@{}}
 \toprule
-Param & $n$ & $n_1$ & $k$ & $t = \lfloor(n_1-k)/2\rfloor$ & $r_{\mathrm{rep}}$ & $B = 128 r_{\mathrm{rep}}$ & $w$ & $w_r = w_e$ & $N_{\mathrm{trunc}}$ \\
+Param & $n$ & $n_1$ & $k$ & $t$ & $r_{\mathrm{rep}}$ & $B$ & $w$ & $w_r = w_e$ & Table~8 Target & Table~16 Model~2 \\
 \midrule
-HQC-1 & 17669 & 46 & 16 & 15 & 3 & 384 & 67 & 76 & 17664 \\
-HQC-3 & 35851 & 56 & 24 & 16 & 5 & 640 & 101 & 114 & 35840 \\
-HQC-5 & 57637 & 90 & 32 & 29 & 5 & 640 & 133 & 149 & 57600 \\
+HQC-1 & 17669 & 46 & 16 & 15 & 3 & 384 & 67 & 76 & $< 2^{-127}$ & $2^{-127.9}$ \\
+HQC-3 & 35851 & 56 & 24 & 16 & 5 & 640 & 101 & 114 & $< 2^{-192}$ & $2^{-196.4}$ \\
+HQC-5 & 57637 & 90 & 32 & 29 & 5 & 640 & 132 & 150 & $< 2^{-256}$ & $2^{-257.0}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Concatenated decoding and bit-order conventions.}
-The outer code is a systematic Reed--Solomon code $\RS[n_1, k, n_1 - k + 1]$ over $\F_{256}$ (defined by irreducible polynomial $X^8 + X^4 + X^3 + X + 1$, hex \texttt{0x11B}, primitive element \texttt{0x03}), placing parity bytes in positions $[0, n_1 - k)$ and systematic message bytes in $[n_1 - k, n_1)$. Each byte is encoded by the duplicated first-order Reed--Muller code $\dRM(1, 7)[B, 8, B/2]$ with repetition factor $r_{\mathrm{rep}} \in \{3, 5\}$. Crucially, HQC's specification maps ring bits LSB-first within bytes while indexing $\dRM$ coordinates MSB-first within each byte ($p = i \oplus 7$ for $i \in \{0, \dots, 127\}$), applies a 7-stage Walsh--Hadamard transform to the coordinate sums $u_i \in \{0, \dots, r_{\mathrm{rep}}\}$, subtracts $64 r_{\mathrm{rep}}$ from the DC entry $h[0]$, and selects the smallest index $j^* \in \{0, \dots, 127\}$ maximizing $|h[j]|$ (strict inequality $|h[j]| > \text{best}$), decoding the sign bit as $1$ iff $h[j^*] > 0$ (Spec~pp.~34--37).
+\paragraph{Concatenated encoding and bit-order conventions.}
+The outer code is a systematic Reed--Solomon code $\RS[n_1, k, n_1 - k + 1]$ over $\F_{256} = \F_2[X]/(X^8 + X^4 + X^3 + X + 1)$ (hex \texttt{0x11B}, primitive element $\alpha = \texttt{0x03}$ of multiplicative order $255$), with generator polynomial $g(X) = \prod_{i=1}^{n_1 - k} (X + \alpha^i)$. Systematic encoding places the $n_1 - k$ parity bytes in positions $[0, n_1 - k)$ and the $k$ message bytes in positions $[n_1 - k, n_1)$. For HQC-1, $n_1 - k = 30$, and every valid codeword $c \in \F_{256}^{46}$ satisfies $c(\alpha^i) = 0$ for all $1 \le i \le 30$.
+
+Each outer byte $m \in \{0, \dots, 255\}$ is encoded by the duplicated first-order Reed--Muller code $\dRM(1, 7)[B, 8, d]$ of minimum distance $d = B/2 = 64 r_{\mathrm{rep}}$ and repetition factor $r_{\mathrm{rep}} \in \{3, 5\}$. Writing $m = 128 s_m + m_0$ with $s_m \in \{0, 1\}$ and $m_0 \in \{0, \dots, 127\}$, the base $\mathrm{RM}(1, 7)$ codeword has bit $c_0(m)_i = s_m \oplus \langle i, m_0 \rangle \in \F_2$ for $i \in \{0, \dots, 127\}$, duplicated $r_{\mathrm{rep}}$ times. Crucially, HQC's specification maps ring bits LSB-first within bytes while indexing $\dRM$ coordinates MSB-first within each byte ($p = i \oplus 7$ for $i \in \{0, \dots, 127\}$).
+
+\paragraph{Inner $\dRM(1,7)$ decoder and first-peak tie-breaking.}
+Given a received block $y \in \F_2^B$, the inner decoder forms the coordinate sums $u_i = \sum_{r=0}^{r_{\mathrm{rep}}-1} y_{128 r + (i \oplus 7)} \in \{0, \dots, r_{\mathrm{rep}}\}$ for $i \in \{0, \dots, 127\}$, applies the 7-stage unnormalized Walsh--Hadamard transform
+\[
+  \widetilde{h}[j] = \sum_{i=0}^{127} (-1)^{\langle i, j \rangle} u_i, \qquad j \in \{0, \dots, 127\},
+\]
+subtracts $64 r_{\mathrm{rep}}$ from the DC entry $\widetilde{h}[0]$ to obtain the centered spectrum $h[j] = \widetilde{h}[j] - 64 r_{\mathrm{rep}} \delta_{j, 0}$, and selects the unique index
+\begin{equation}
+\label{eq:first_peak}
+  j^\star = \min \Bigl\{ j \in \{0, \dots, 127\} : |h[j]| = \max_{0 \le \ell < 128} |h[\ell]| \Bigr\}
+\end{equation}
+via strict-inequality scanning (\texttt{if |h[j]| > best}), finally outputting $\hat{m} = 128 \cdot \mathbf{1}[h[j^\star] > 0] + j^\star$ (Spec~pp.~34--37). Notice that for any $j \in \{0, \dots, 127\}$,
+\begin{equation}
+\label{eq:wht_signed}
+  2 h[j] = \sum_{i=0}^{127} (-1)^{\langle i, j \rangle} (2 u_i - r_{\mathrm{rep}}),
+\end{equation}
+because $\sum_{i=0}^{127} (-1)^{\langle i, j \rangle} r_{\mathrm{rep}} = 128 r_{\mathrm{rep}} \delta_{j, 0}$. Thus $h[j] = B/2 - \mathrm{wt}(y \oplus c(j))$ measures the signed correlation between $y$ and the codeword $c(j)$: $|h[j]|$ is maximized precisely by the codewords $\{c(j), c(j \oplus 128)\}$ of minimum Hamming distance to $y$, with $h[j] < 0$ favoring $c(j)$ (sign bit $0$) and $h[j] > 0$ favoring $c(j \oplus 128)$ (sign bit $1$).
 
 % ============================================================================
 \section{Zero-Stitching Pure-Kernel Lean~4 Three-Way Counterexample}
@@ -124,16 +149,21 @@ To establish mathematically indisputable refutations without unverified glue cod
 Let $F$ be any field, $t \in \mathbb{N}$, and $S \subseteq F$ a finite set of distinct systematic error-location inverses with $|S| > t$. For any error-locator polynomial $\sigma \in F[X]$ satisfying $\sigma(0) = 1$ and $\deg(\sigma) \le t$, there exists $\alpha \in S$ such that $\sigma(\alpha) \neq 0$.
 \end{theorem}
 
+\begin{proof}
+Since $\sigma(0) = 1 \neq 0$, the polynomial $\sigma \in F[X]$ is nonzero. Over any field $F$, a nonzero polynomial of degree at most $t$ has at most $t$ distinct roots in $F$. Because $S \subseteq F$ is finite with $|S| > t \ge \deg(\sigma)$, $S$ cannot be contained in the root set of $\sigma$, so there exists $\alpha \in S$ with $\sigma(\alpha) \neq 0$.
+\end{proof}
+
 Theorem~\ref{thm:rs_uncorr} proves algebraically that whenever more than $t = 15$ systematic positions suffer inner $\dRM$ errors, no bounded-degree locator polynomial can capture all systematic errors.
 
 \paragraph{The three statements refuted.}
-To make the refutations falsifiable, we first fix the precise statements our witness contradicts, over the ideal fixed-weight HQC-PKE algebraic model with the decryption error vector~$e$ of Eq.~(1) and the bit-exact v5.1 decoder of Section~\ref{sec:prelim}:
+To make the refutations falsifiable, we fix the precise statements our witness contradicts over the ideal fixed-weight HQC-PKE algebraic model with decryption error vector~$e$ of~\eqref{eq:hqc_err} and the bit-exact v5.1 decoder of Section~\ref{sec:prelim}:
 \begin{description}
-  \item[(C1) Pointwise message-independence.] For a fixed key $(x,y)$ and fixed encryption randomness $(r_1, r_2, e_1)$, the event of decryption failure is independent of the plaintext $m$; equivalently, the decoded output either fails for all $m$ or succeeds for all $m$.
-  \item[(C2) Pointwise weight-equivalence across equal-weight error vectors.] This contrasts with Spec~Section~6.1.5, Lemma~6.2 (printed p.~60 / PDF p.~64), where the specification models $e$ as radially symmetric (``\emph{Equivalently, $P[e = u] = P[e = v]$ whenever $\omega(u) = \omega(v)$}'') and states that Proposition~6.1.4 and Equation~(9) apply to deterministic first-peak tie-breaking. At the deterministic decoder level, the corresponding pointwise weight-equivalence claim asserts that two error vectors with identical component weights $(w, w_r, w_e)$ and identical total weight $W = \omega(e)$ (in fact, even cyclic shifts of the same error vector) produce identical outer decoding outcomes, independently of cyclic block placement.
+  \item[(C1) Pointwise message-independence.] For a fixed key $(x,y)$ and fixed encryption randomness $(r_1, r_2, e_1)$, decryption failure is independent of the plaintext $m$; equivalently, decryption either fails for all $m$ or succeeds for all $m$.
+  \item[(C2) Pointwise weight-equivalence across equal-weight error vectors.] Contrasting with Spec~Section~6.1.5, Lemma~6.2 (printed p.~60 / PDF p.~64), where $e$ is modeled as radially symmetric (``\emph{Equivalently, $P[e = u] = P[e = v]$ whenever $\omega(u) = \omega(v)$}'') and Proposition~6.1.4 and Equation~(9) are applied to deterministic first-peak tie-breaking, the deterministic pointwise weight-equivalence claim asserts that two error vectors with identical component weights $(w, w_r, w_e)$ and identical total weight $W = \omega(e)$ (in fact, even cyclic shifts of the same error vector) produce identical outer decoding outcomes, independently of cyclic block placement.
   \item[(C3) $F \Rightarrow D$.] More than $t = 15$ inner $\dRM$ block errors ($F$) implies an outer Reed--Solomon decryption failure ($D$).
 \end{description}
-Complementing Theorem~\ref{thm:rs_uncorr}, we construct explicit valid HQC-1 fixed-weight support lists $(w_x, w_y, w_{r_1}, w_{r_2}, w_{e_1})$ of weights $(67, 67, 76, 76, 76)$ yielding total truncated error weight $W = 1668$, and prove three end-to-end theorems directly from cyclic convolution:
+
+Complementing Theorem~\ref{thm:rs_uncorr}, we construct explicit valid HQC-1 fixed-weight support lists $(w_x, w_y, w_{r_1}, w_{r_2}, w_{e_1})$ of weights $(67, 67, 76, 76, 76)$ such that the cyclic products $w_x \cdot w_{r_2}$ and $w_y \cdot w_{r_1}$ cancel cleanly on controlled coordinates while leaving $W = 1668$ truncated errors concentrated across $16$ contiguous blocks, and prove three end-to-end theorems directly from cyclic convolution:
 
 \begin{theorem}[End-to-End HQC-1 Three-Way Witness]
 \label{thm:e2e}
@@ -146,7 +176,7 @@ Let $m_0 = \texttt{00}\cdots\texttt{00}$ and $m_1 = \texttt{00}\cdots\texttt{004
 \end{theorem}
 
 \begin{remark}[Scope of Deterministic Witnesses]
-Theorem~\ref{thm:e2e} refutes (C1) pointwise message-independence (parts~1--2 differ only in $m$), (C2) pointwise weight-equivalence (parts~2--3 are exact cyclic shifts with identical vector weights and total weight $W = 1668$ yet opposite outer outcomes), and (C3) the implication $F \Rightarrow D$ (part~3 incurs $16 > t$ inner block errors yet still recovers $m_1$ intact), all within the ideal fixed-weight HQC-PKE algebraic model. These are deterministic statements about the decoder map; reachability of the witness vectors from specific XOF seeds and probabilistic DFR bounds are outside their scope.
+Theorem~\ref{thm:e2e} refutes (C1) pointwise message-independence (parts~1--2 differ only in $m$), (C2) pointwise weight-equivalence (parts~2--3 are exact cyclic shifts with identical component weights and total weight $W = 1668$ yet opposite outer outcomes), and (C3) the implication $F \Rightarrow D$ (part~3 incurs $16 > t$ inner block errors yet still recovers $m_1$ intact), all within the ideal fixed-weight HQC-PKE algebraic model. Reachability of these explicit vectors from specific XOF seeds and probabilistic DFR bounds are separate questions addressed in Sections~\ref{sec:boss1}--\ref{sec:boss2}.
 \end{remark}
 
 % ============================================================================
@@ -154,31 +184,177 @@ Theorem~\ref{thm:e2e} refutes (C1) pointwise message-independence (parts~1--2 di
 \label{sec:walsh}
 % ============================================================================
 
-For any fixed error block $e_i \in \F_2^B$ ($B = 128 r_{\mathrm{rep}}$ with odd $r_{\mathrm{rep}} \in \{3, 5\}$), let $h = \WHT(u) - 64 r_{\mathrm{rep}} e_0 \in \Z^{128}$ be the centered Walsh--Hadamard spectrum of the coordinate sums $u_t \in \{0, \dots, r_{\mathrm{rep}}\}$ of $e_i$. Under a uniformly random message byte $m \in \{0, \dots, 255\}$, the received spectrum for codeword $c(m)$ is a signed permutation of $h$: specifically, letting $m_0 = m \bmod 128$ and $s_m = \lfloor m / 128 \rfloor \in \{0, 1\}$, the true peak sits at index $m_0$ with signed value $(-1)^{s_m} h[0]$ (where $h[0] \le 0$ corresponds to correct sign recovery when $s_m = 0$), and competing peaks sit at $m_0 \oplus j$ with magnitude $|h[j]|$.
+We now characterize the exact failure probability $q_i(e_i) = \Pr_{m \leftarrow U(\{0,\dots,255\})}[\dRM.\mathrm{Decode}(c(m) \oplus e_i) \neq m]$ for any fixed block error vector $e_i \in \F_2^B$ ($B = 128 r_{\mathrm{rep}}$, $r_{\mathrm{rep}}$ odd), and show it can be computed exactly in a single 7-stage Walsh--Hadamard transform.
 
 \begin{theorem}[Odd-Repetition Walsh Non-Vanishing (\texttt{odd\_rep\_walsh\_nonzero}, \texttt{odd\_rep\_walsh\_nonzero\_of\_h0\_zero})]
 \label{thm:walsh_nz}
-For any $k \in \mathbb{N}$, any odd repetition count $r_{\mathrm{rep}}$ ($r_{\mathrm{rep}} \equiv 1 \pmod 2$), and any $u : \mathbb{N} \to \Z$, the centered $k$-stage transform $h_k(j) = \sum_{i < 2^k} (-1)^{\langle i, j \rangle}(2 u_i - r_{\mathrm{rep}})$ cannot vanish identically on $[0, 2^k)$. In particular, if $h_k(0) = 0$, there exists $j \in [1, 2^k)$ with $h_k(j) \neq 0$.
+For any $k \in \mathbb{N}$, any odd repetition count $r_{\mathrm{rep}} \equiv 1 \pmod 2$, and any $u : \mathbb{N} \to \Z$, the centered $k$-stage transform
+\[
+  h_k(j) = \sum_{i < 2^k} (-1)^{\langle i, j \rangle}(2 u_i - r_{\mathrm{rep}})
+\]
+cannot vanish identically on $[0, 2^k)$. In particular, if $h_k(0) = 0$, there exists $j \in [1, 2^k)$ with $h_k(j) \neq 0$.
 \end{theorem}
+
+\begin{proof}
+Write $v_i = 2 u_i - r_{\mathrm{rep}}$. Since $r_{\mathrm{rep}}$ is odd, $v_i$ is odd (hence nonzero) for every $i < 2^k$, so in particular $v_0 \neq 0$. By orthogonality of the $k$-stage Walsh--Hadamard matrix,
+\[
+  \sum_{j < 2^k} h_k(j) = \sum_{i < 2^k} v_i \sum_{j < 2^k} (-1)^{\langle i, j \rangle} = 2^k v_0 \neq 0.
+\]
+Therefore $h_k(j)$ cannot vanish for all $j \in [0, 2^k)$; if $h_k(0) = 0$, at least one $j \in [1, 2^k)$ must satisfy $h_k(j) \neq 0$.
+\end{proof}
 
 \begin{theorem}[Bitwise Tie-Breaking Characterization (\texttt{lt\_xor\_iff\_bit\_zero})]
 \label{thm:lt_xor}
-For all $m, j, k \in \mathbb{N}$ satisfying $2^k \le j < 2^{k+1}$,
+For all $m, j, k \in \mathbb{N}$ satisfying $2^k \le j < 2^{k+1}$ (i.e.\ $\msb(j) = k$),
 \[
   m < (m \oplus j) \iff \left\lfloor \frac{m}{2^k} \right\rfloor \bmod 2 = 0.
 \]
 \end{theorem}
 
-Consequently, when $h[0] < 0$ and $\max_{j \ge 1} |h[j]| = |h[0]|$, the decoder succeeds on message $m$ if and only if $m_0 < m_0 \oplus j$ for every tying offset $j \in T(e_i) = \{j \ge 1 : |h[j]| = |h[0]|\}$. By Theorem~\ref{thm:lt_xor}, each $j \in T(e_i)$ constrains the single bit position $\mathrm{msb}(j) \in \{0, \dots, 6\}$ of $m_0$ to be $0$. The high bit $s_m = \lfloor m/128 \rfloor$ only flips the global sign $(-1)^{s_m}$ of the whole spectrum, and under $h[0] < 0$ the sign test $h[j^\star] > 0$ resolves identically for $s_m \in \{0,1\}$ at the index selected by first-peak tie-breaking; hence the success/failure outcome depends on $m$ only through the $7$ bits of $m_0$, and averaging the uniform message $m \in \{0,\dots,255\}$ reduces to averaging over $m_0$. Letting $H(e_i) = \{\mathrm{msb}(j) : j \in T(e_i)\}$ be the set of distinct most-significant bit positions among tying indices, the exact uniform-message failure probability is
+\begin{proof}
+Since $2^k \le j < 2^{k+1}$, bit $k$ of $j$ is $1$ and all bits of $j$ at positions $r > k$ are $0$. Hence $m$ and $m \oplus j$ agree identically on every bit position $r > k$, and differ at position $k$ (the highest position where they differ). Consequently, $m < m \oplus j$ holds if and only if bit $k$ of $m$ is $0$ (so bit $k$ of $m \oplus j$ is $1$), which is equivalent to $\lfloor m / 2^k \rfloor \bmod 2 = 0$.
+\end{proof}
+
+\begin{theorem}[Exact 1-WHT Uniform-Message Inner Failure Probability]
+\label{thm:walsh_q}
+Fix an error block $e_i \in \F_2^B$ ($B = 128 r_{\mathrm{rep}}$ with odd $r_{\mathrm{rep}}$) and let $h \in \Z^{128}$ be its centered $\WHT$ spectrum~\eqref{eq:wht_signed}. Define the tying offset set $T(e_i) = \{j \in \{1, \dots, 127\} : |h[j]| = |h[0]|\}$ and the set of distinct most-significant bit positions $H(e_i) = \{\msb(j) : j \in T(e_i)\} \subseteq \{0, \dots, 6\}$. Then under a uniformly random message byte $m \in \{0, \dots, 255\}$,
 \begin{equation}
 \label{eq:walsh_q}
   q_i(e_i) = \begin{cases}
     1, & \text{if } h[0] > 0 \text{ or } \max_{j \ge 1} |h[j]| > |h[0]|, \\
     0, & \text{if } h[0] < 0 \text{ and } \max_{j \ge 1} |h[j]| < |h[0]|, \\
-    1 - 2^{-|H(e_i)|}, & \text{if } h[0] < 0 \text{ and } \max_{j \ge 1} |h[j]| = |h[0]|,
+    1 - 2^{-|H(e_i)|}, & \text{if } h[0] < 0 \text{ and } \max_{j \ge 1} |h[j]| = |h[0]|.
   \end{cases}
 \end{equation}
-where the all-zero branch $h[0] = \max_{j \ge 1} |h[j]| = 0$ is proved unreachable by Theorem~\ref{thm:walsh_nz}. Formula~\eqref{eq:walsh_q} evaluates $q_i(e_i)$ in a single 7-stage WHT, enabling Rao--Blackwellized variance reduction in rare-event sampling. In \texttt{scripts/verify\_walsh\_q.c}, we differentially verified~\eqref{eq:walsh_q} against brute-force 256-message decoding across $21{,}000$ HQC-1 blocks ($15{,}000$ random, $5{,}000$ tie-heavy, $1{,}000$ exact half-weight $w = 192$, containing $5{,}242$ exact ties) with \textbf{0 mismatches}.
+\end{theorem}
+
+\begin{proof}
+Write $m = 128 s_m + m_0$ with $s_m \in \{0, 1\}$ and $m_0 \in \{0, \dots, 127\}$, and let $y = c(m) \oplus e_i$. For each coordinate $t \in \{0, \dots, 127\}$ and repetition $r$, flipping a bit by $c_0(m)_t = s_m \oplus \langle t, m_0 \rangle$ negates the signed coordinate sum $(2 u_t - r_{\mathrm{rep}})$ by $(-1)^{s_m + \langle t, m_0 \rangle}$. Substituting into~\eqref{eq:wht_signed}, the received centered spectrum $h^{(m)}$ satisfies
+\begin{equation}
+\label{eq:spec_perm}
+  h^{(m)}[\ell] = (-1)^{s_m} h[\ell \oplus m_0] \qquad \forall \ell \in \{0, \dots, 127\}.
+\end{equation}
+In particular, the true message index $\ell = m_0$ carries signed value $h^{(m)}[m_0] = (-1)^{s_m} h[0]$, and the multiset of competing magnitudes $\{|h^{(m)}[\ell]| : \ell \neq m_0\}$ equals $\{|h[j]| : j \ge 1\}$.
+
+First, by Theorem~\ref{thm:walsh_nz}, if $h[0] = 0$ then $\max_{j \ge 1} |h[j]| > 0 = |h[0]|$, so the case $h[0] = \max_{j \ge 1}|h[j]| = 0$ is impossible and the three cases of~\eqref{eq:walsh_q} are exhaustive. Second, if $\max_{j \ge 1} |h[j]| > |h[0]|$, then $m_0$ never attains the maximum magnitude, so $j^\star \neq m_0$ and decoding fails for all $256$ messages ($q_i(e_i) = 1$). Third, if $h[0] > 0$, then even if $j^\star = m_0$, we have $h^{(m)}[m_0] = (-1)^{s_m} h[0]$: for $s_m = 0$ this is strictly positive (decoded sign bit $1 \neq s_m$), and for $s_m = 1$ this is strictly negative (decoded sign bit $0 \neq s_m$), so decoding fails for all $256$ messages ($q_i(e_i) = 1$).
+
+Now suppose $h[0] < 0$. Then $h^{(m)}[m_0] = (-1)^{s_m} h[0]$ has the correct sign for both $s_m = 0$ ($h^{(m)}[m_0] < 0 \Rightarrow \hat{s} = 0$) and $s_m = 1$ ($h^{(m)}[m_0] > 0 \Rightarrow \hat{s} = 1$). Thus decoding succeeds if and only if $j^\star = m_0$. When $\max_{j \ge 1} |h[j]| < |h[0]|$, $m_0$ is the unique maximizer for all $m$, giving $q_i(e_i) = 0$. When $\max_{j \ge 1} |h[j]| = |h[0]|$, the set of tying indices in $h^{(m)}$ is $\{m_0 \oplus j : j \in T(e_i)\}$. By first-peak tie-breaking~\eqref{eq:first_peak}, $j^\star = m_0$ holds if and only if $m_0 < m_0 \oplus j$ for every $j \in T(e_i)$. By Theorem~\ref{thm:lt_xor}, this holds if and only if bit $\msb(j)$ of $m_0$ is $0$ for every $j \in T(e_i)$, i.e.\ bit $k$ of $m_0$ is $0$ for all $k \in H(e_i)$. Because $m_0$ is uniform over $\{0, 1\}^7$ and $s_m$ is unconstrained, exactly $2^{7 - |H(e_i)|}$ of the $128$ choices of $m_0$ succeed, yielding success probability $2^{-|H(e_i)|}$ and failure probability $q_i(e_i) = 1 - 2^{-|H(e_i)|}$.
+\end{proof}
+
+Formula~\eqref{eq:walsh_q} evaluates $q_i(e_i)$ in a single 7-stage WHT, enabling Rao--Blackwellized variance reduction in rare-event sampling. In \texttt{scripts/verify\_walsh\_q.c}, we differentially verified~\eqref{eq:walsh_q} against brute-force 256-message decoding across $21{,}000$ HQC-1 blocks ($15{,}000$ random, $5{,}000$ tie-heavy, $1{,}000$ exact half-weight $w = 192$, containing $5{,}242$ exact ties) with \textbf{0 mismatches}. Moreover, the same proof yields the exact indicator for any \emph{fixed} codeword byte $c_b \in \{0, \dots, 255\}$ in the tie branch: decoding fails on $c_b$ iff $((c_b \mathbin{\&} \texttt{0x7F}) \mathbin{\&} \mathrm{mask}(H(e_i))) \neq 0$, which we likewise differentially verified across $10{,}000$ blocks (including $1{,}308$ exact half-weight blocks) with \textbf{0 mismatches}.
+
+% ============================================================================
+\section{Full-Chain Interval Certification of Model~2 MDS Bounds}
+\label{sec:boss1}
+% ============================================================================
+
+A major weakness of standard HQC DFR scripts (including our earlier semi-rigorous estimator \texttt{scripts/certify\_mds\_outward.c}) is that they evaluate Spec~Eq.~(8) via a floating-point Fourier grid in \texttt{FE\_TONEAREST} and silently drop small probabilities in hypergeometric transitions and inner-code convolutions. In \texttt{scripts/certify\_mds\_full\_interval.c}, we replace every approximation with a full-chain outward-rounded interval certificate for the Model~2 MDS uniform-message upper bound.
+
+\subsection{Exact Uniform-Message MDS Inner Coefficients Without Multi-Tie Assumptions}
+Under Model~2, conditioned on truncated error weight $u = \mathrm{wt}(e_{\mathrm{trunc}}) \in \{0, \dots, N\}$, $e_{\mathrm{trunc}}$ is uniformly distributed over all $\binom{N}{u}$ weight-$u$ vectors. Let $X = \sum_{i=0}^{n_1 - 1} \mathbf{1}[\text{block } i \text{ fails}]$ under a uniformly random message $m$. By Markov's / Bonferroni's inequality on the threshold $r = t + 1$ (proved in Lean~4 as \texttt{indicator\_ge\_le\_choose}),
+\begin{equation}
+\label{eq:mds_union}
+  \Pr[X \ge r \mid u] \le \E\!\left[\binom{X}{r} \;\middle|\; u\right]
+  = \binom{n_1}{r} \E\!\left[\prod_{i=0}^{r-1} q_i(e^{(i)}) \;\middle|\; u\right].
+\end{equation}
+
+\begin{lemma}[Uniform-Message MDS Inner Bound Coefficients $127$ and $254$]
+\label{lem:mds_inner_a}
+For any block length $B = 128 r_{\mathrm{rep}}$ ($d = B/2$, $h = d/2$) and any block weight $j \in \{0, \dots, B\}$, let $A_j = \sum_{e \in \F_2^B,\, \mathrm{wt}(e) = j} q(e)$ be the exact total uniform-message failure mass at weight $j$. Then $A_j = 0$ for $j < h$, $A_j \le \binom{B}{j}$ for $j \ge d$, and for $h \le j < d$,
+\begin{equation}
+\label{eq:mds_a_bound}
+  A_j \le \min\!\left\{\binom{B}{j},\;
+  127 \binom{d}{h}\binom{d}{j-h} + 254 \sum_{i = \max(h+1, j-d)}^{\min(d, j)} \binom{d}{i}\binom{d}{j-i}\right\}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Since $q(e) \in [0, 1]$, $A_j \le \binom{B}{j}$ is trivial; for $j < h$, no nonzero codeword lies within distance $j$ of $e$, so $q(e) = 0$. Now fix $h \le j < d$ and any $e \in \F_2^B$ with $\mathrm{wt}(e) = j$. Because $j < d = B/2$, we have $h[0] = d - j > 0$ in magnitude with $h[0] < 0$ in~\eqref{eq:wht_signed}, so the antipodal codeword $c(128) = \mathbf{1}$ lies at distance $B - j > j$ and can neither tie nor beat $c(0)$. The remaining $254$ nonzero codewords all have Hamming weight exactly $d$. Let $S(e) = \{c \neq 0, \mathbf{1} : \mathrm{wt}(e \oplus c) < j\}$ be the strict winners and $T_{\mathrm{cw}}(e) = \{c \neq 0, \mathbf{1} : \mathrm{wt}(e \oplus c) = j\}$ be the tying codewords (each corresponding to a unique offset $j' \in T(e)$ with signed match).
+If $|S(e)| \ge 1$, then $q(e) = 1 \le |S(e)|$. If $|S(e)| = 0$, then by Theorem~\ref{thm:walsh_q} and the elementary inequality $1 - 2^{-k} \le k/2$ for all integers $k \ge 0$,
+\[
+  q(e) = 1 - 2^{-|H(e)|} \le \frac{|H(e)|}{2} \le \frac{|T(e)|}{2} = \frac{|T_{\mathrm{cw}}(e)|}{2}.
+\]
+Hence $q(e) \le |S(e)| + \frac{1}{2}|T_{\mathrm{cw}}(e)|$ holds \emph{pointwise} for every $e$ of weight $j < d$ without any independence assumption across multiple ties (and without needing the $\frac{1}{2}\binom{255}{2}$ pair-overlap term of Spec~Prop.~6.1.4). Summing over all $\binom{B}{j}$ vectors $e$: for each of the $254$ weight-$d$ codewords $c$, the number of weight-$j$ vectors $e$ with $\mathrm{wt}(e \oplus c) = j - 2i + d$ (i.e.\ intersecting $c$ in $i$ positions) is $\binom{d}{i}\binom{d}{j-i}$, giving a strict win for $i > h$ (weight $1$, total factor $254$) and an exact tie for $i = h$ (weight $1/2$, total factor $254/2 = 127$).
+\end{proof}
+
+Applying~\eqref{eq:mds_union} and Lemma~\ref{lem:mds_inner_a} yields the generating-function bound
+\begin{equation}
+\label{eq:inner_gf}
+  \Pr[X \ge r \mid u] \le \min\!\left\{1,\;
+  \binom{n_1}{r} \frac{[X^u]\bigl(A(X)^r (1 + X)^{N - rB}\bigr)}{\binom{N}{u}}\right\},
+  \qquad A(X) = \sum_{j=h}^{B} A_j^{\mathrm{hi}} X^j.
+\end{equation}
+Furthermore, for \emph{any} positive real scaling constants $p, q > 0$ (not even requiring $p + q = 1$), substituting $A_p(X) = \sum_j A_j^{\mathrm{hi}} p^j q^{B-j} X^j$ and $B_{p,\mathrm{rem}}(X) = \sum_j \binom{N-rB}{j} p^j q^{N-rB-j} X^j$ multiplies both numerator and denominator of~\eqref{eq:inner_gf} by the identical factor $p^u q^{N-u}$, which cancels algebraically while preventing overflow during polynomial convolution.
+
+\subsection{Zero-Fourier Truncated-Ring Convolution and Bivariate Chernoff Tail Bound}
+In Model~2 (Spec~Eq.~(8)), let $J_1, \dots, J_n$ be i.i.d.\ hypergeometric random variables with PMF $h_j = \binom{w}{j}\binom{n-w}{w_r-j}/\binom{n}{w_r}$ ($0 \le j \le \deg = \min(w, w_r)$), $S = \sum_{i=1}^n J_i$, and $M = \sum_{i=1}^n (J_i \bmod 2)$. Writing $H(z) = \sum_j h_j z^j$, $O(y) = \sum_k h_{2k+1} y^k$, and $E(y) = \sum_k h_{2k} y^k$, the conditional weight distribution of one cyclic product $x \cdot r_2$ at $s = w w_r$ is
+\begin{equation}
+\label{eq:spec_eq8}
+  \Pr(M = m \mid S = s) = \frac{\binom{n}{m} [y^{(s-m)/2}]\bigl(O(y)^m E(y)^{n-m}\bigr)}{[z^s] H(z)^n},
+  \qquad m \equiv s \pmod 2.
+\end{equation}
+
+\begin{lemma}[Truncated-Ring $\R_{\ge 0}[X]/(X^L)$ $\ell_1$ Tail Invariant]
+\label{lem:trunc_ring}
+Represent a nonnegative polynomial $P(X) \bmod X^L$ as $2^{e_P}(C_P(X) + T_P(X))$ where $C_P \in \R_{\ge 0}[X]/(X^L)$ satisfies $\|C_P\|_\infty \le 1$ and $\|T_P\|_1 \le t_P$. Then:
+\begin{enumerate}
+  \item Rescaling $C_P, t_P$ by $2^{-\Delta}$ via \texttt{ldexp} with \texttt{FE\_UPWARD} active (guarding subnormals) and pruning any coefficient $c_i < 10^{-35}$ into $t_P \leftarrow t_P + c_i$ preserves the upper-bound invariant in $\R_{\ge 0}[X]/(X^L)$.
+  \item Multiplying two represented polynomials modulo $X^L$ under \texttt{FE\_UPWARD} with $t_{\mathrm{out}} = t_a \|C_b\|_1 + t_b \|C_a\|_1 + t_a t_b$ preserves the invariant in $\R_{\ge 0}[X]/(X^L)$ because nonnegative terms of degree $\ge L$ cannot affect coefficients of degree $< L$.
+  \item For any $r < L$, the degree-$r$ coefficient of $(C_O + T_O)(C_E + T_E)$ satisfies
+  \[
+    [y^r](C_O + T_O)(C_E + T_E) \le \sum_{k=0}^r C_O[k] C_E[r-k] + t_O + t_E + t_O t_E
+  \]
+  by H\"older's inequality ($\|C_O\|_\infty, \|C_E\|_\infty \le 1$).
+\end{enumerate}
+\end{lemma}
+
+Evaluating~\eqref{eq:spec_eq8} over a finite window $m \in [m_{\mathrm{lo}}, m_{\mathrm{hi}}]$ leaves omitted tail probability mass $\varepsilon_m = \Pr(M < m_{\mathrm{lo}} \mid S = s) + \Pr(M > m_{\mathrm{hi}} \mid S = s)$. Attempting to bound $\varepsilon_m$ by $1 - \sum_m \mathrm{pr\_t\_lo}[m]$ conflates true omitted mass with accumulated interval width ($\sim 10^{-6}$), destroying cryptographic tightness. The following bivariate Chernoff lemma separates them cleanly.
+
+\begin{lemma}[Bivariate Generating-Function Chernoff Tail Bound]
+\label{lem:biv_chernoff}
+Let $G(z, t) = \sum_{j=0}^{\deg} h_j z^j t^{j \bmod 2}$ and $D_s = [z^s] H(z)^n = \Pr(S = s)$. Then for any $z > 0$ and any $t > 1$,
+\[
+  \Pr(M \ge b \mid S = s) \le \frac{G(z, t)^n}{z^s t^b D_s},
+\]
+and for any $z > 0$ and any $0 < t < 1$,
+\[
+  \Pr(M \le a \mid S = s) \le \frac{G(z, t)^n}{z^s t^a D_s}.
+\]
+\end{lemma}
+
+\begin{proof}
+Every term in the expansion $G(z, t)^n = \sum_{s', m'} \Pr(S = s', M = m') z^{s'} t^{m'}$ is nonnegative. Restricting the sum to $s' = s$ and $m' \ge b$, where $t > 1 \implies t^{m'} \ge t^b$, gives $G(z, t)^n \ge z^s t^b \Pr(S = s, M \ge b)$; dividing by $z^s t^b D_s$ yields the upper-tail bound. The lower-tail bound is identical since $0 < t < 1$ and $m' \le a \implies t^{m'} \ge t^a$.
+\end{proof}
+
+In \texttt{scripts/certify\_mds\_full\_interval.c}, we locate near-optimal $(z, t)$ by uncertified 2D Newton search and then evaluate Lemma~\ref{lem:biv_chernoff} rigorously under outward rounding using exact floating-point constants $(z, t)$, $h_{\mathrm{hi}}$, and the certified denominator lower bound $\log_{\mathrm{lo}}(D_s)$. Every subsequent stage propagates all skipped mass explicitly into $\varepsilon_{\mathrm{chain}}^{\mathrm{hi}}$:
+\begin{itemize}
+  \item \textbf{Stage 4a (cyclic-product XOR $T_{12}$):} Union bound $2 \varepsilon_m$ for $(T_1, T_2)$ outside $[m_{\mathrm{lo}}, m_{\mathrm{hi}}]$; every skipped outer entry adds $p_a$ or $p_{ab}$; early exits in the inner hypergeometric loop check exact 64-bit integer unimodality before bounding all remaining terms by $\mathrm{rem\_cnt} \cdot c_{\mathrm{cut}}$.
+  \item \textbf{Stages 4b--4c (adding $e_1$ and truncating $n \to N$):} Every term with log-probability $< -700$ is explicitly added to $\varepsilon_{\mathrm{chain}}^{\mathrm{hi}}$ via $p \cdot \exp_{\mathrm{hi}}(-700)$.
+  \item \textbf{Stage 5 (log-space inner convolution):} Instead of dropping binomial coefficients with $\log \le -700$, we retain $\log_{\mathrm{hi}}\bigl(\binom{N-rB}{j} p^j q^{N-rB-j}\bigr)$ for all $j \in [0, N-rB]$ and evaluate~\eqref{eq:inner_gf} via log-sum-exp, bounding every term with $\mathrm{diff} < -40$ by $n_{\mathrm{small}} \exp_{\mathrm{hi}}(-40)$.
+  \item \textbf{Stage 6 (total bound and rounding discipline):} We form $\DFR_{\mathrm{total}}^{\mathrm{hi}} = \DFR_{\mathrm{main}}^{\mathrm{hi}} + \varepsilon_{\mathrm{chain}}^{\mathrm{hi}}$ under \texttt{FE\_UPWARD}, divide the negative numerator $\log_{\mathrm{hi}}(\DFR_{\mathrm{total}}^{\mathrm{hi}})$ by $\ln 2_{\mathrm{hi}}$ (correct upward-rounding direction for negative numerators), and output both the upward-rounded decimal ceiling and the exact IEEE-754 hex float (\texttt{\%a}).
+\end{itemize}
+
+\begin{remark}[Transcendental Function Modes and Hardware Guard]
+\texttt{certify\_mds\_full\_interval.c} supports compile-time \texttt{-DUSE\_MPFR} using 128-bit correctly-rounded \texttt{mpfr\_log}/\texttt{mpfr\_exp} (\texttt{MPFR\_RNDU}/\texttt{MPFR\_RNDD}) for formal zero-\texttt{libm}-trust certification, as well as a self-contained pure-C fallback that temporarily switches to \texttt{FE\_TONEAREST} around every \texttt{libm} call before applying conservative 2-ULP \texttt{nextafter} envelopes and restoring the caller's rounding mode. At startup, \texttt{main()} asserts \texttt{DBL\_TRUE\_MIN * DBL\_TRUE\_MIN > 0.0} under \texttt{FE\_UPWARD} to reject flush-to-zero (\texttt{-ffast-math}) builds.
+\end{remark}
+
+\begin{table}[ht]
+\centering
+\caption{Full-chain outward-rounded Model~2 MDS uniform-message DFR upper bounds (\texttt{scripts/certify\_mds\_full\_interval.c}, zero Fourier grid, zero silent truncation).}
+\label{tab:boss1_cert}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Param & Table~8 Target & $\widehat{W}^\star$ & $\log_2(\DFR_{\mathrm{total}})$ Ceiling & Exact IEEE-754 Hex & $\varepsilon_m^{\mathrm{hi}}$ (Chernoff) & $\varepsilon_{\mathrm{chain}}^{\mathrm{hi}}$ \\
+\midrule
+HQC-1 & $< 2^{-127}$ & $6454$ & $\le -128.3600$ & \texttt{-0x1.00b85e336252dp+7} & $4.333 \times 10^{-152}$ & $8.666 \times 10^{-152}$ \\
+HQC-3 & $< 2^{-192}$ & $13636$ & $\le -196.6955$ & \texttt{-0x1.89641cdaa5eb5p+7} & $4.165 \times 10^{-192}$ & $8.330 \times 10^{-192}$ \\
+HQC-5 & $< 2^{-256}$ & $22589$ & $\le -257.5679$ & \texttt{-0x1.0191652e6a7ecp+8} & $6.002 \times 10^{-236}$ & $1.200 \times 10^{-235}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:boss1_cert} shows that all three NIST HQC v5.1 parameter sets are certified strictly below both their Table~8 DFR targets and their security levels $2^{-\lambda}$ under Model~2 with uniform messages, with omitted-chain mass more than $110$ orders of magnitude below the main bound.
 
 % ============================================================================
 \section{Global Sum Invariance vs.\ Local Secret-Key Spectrum}
@@ -195,6 +371,10 @@ For any $n > 0$ and any $x \subseteq [0, n)$,
 \]
 \end{theorem}
 
+\begin{proof}
+Every ordered pair $(u, v) \in x \times x$ with $u \neq v$ determines a unique nonzero cyclic lag $d = (v - u) \bmod n \in \{1, \dots, n-1\}$. Summing $A_x(d)$ over $d \in \{1, \dots, n-1\}$ therefore counts all ordered distinct pairs in $x$, which equals $|x|(|x|-1)$.
+\end{proof}
+
 \begin{theorem}[Triangular-Kernel Block Variance Decomposition (\texttt{block\_variance\_triangular\_sum})]
 \label{thm:tri_kernel}
 For any block length $B \in \mathbb{N}$ and any symmetric lag-covariance function $f : \mathbb{N} \to \Q$,
@@ -203,8 +383,13 @@ For any block length $B \in \mathbb{N}$ and any symmetric lag-covariance functio
 \]
 \end{theorem}
 
+\begin{proof}
+Partition the index pairs $(i, j) \in \{0, \dots, B-1\}^2$ by $d = |i - j|$. There are $B$ diagonal pairs with $d = 0$, and for each $d \in \{1, \dots, B-1\}$ there are exactly $B - d$ pairs with $j - i = d$ and $B - d$ pairs with $i - j = d$, contributing $2(B - d) f(d)$.
+\end{proof}
+
 Theorem~\ref{thm:global_inv} explains a striking structural phenomenon: in global syndrome-weight variance $\Vmtv(x, y) = \Var(W_{\mathrm{global}} \mid x, y)$~\cite{MTV25}, the sum of first-order pairwise lag overlaps across all $1 \le d < n$ is strictly constant across all weight-$w$ secret keys, leaving only tiny second-order nonlinearities. By contrast, by Theorem~\ref{thm:tri_kernel}, the variance of a $B$-bit inner $\dRM$ block weight depends solely on \emph{short lags} $1 \le d < B$ weighted by the triangular kernel $(B - d)$. We therefore define the local intra-block key invariant
 \begin{equation}
+\label{eq:s_intra}
   \Sintra(x, y) = \sum_{d=1}^{B-1} (B - d)\bigl(A_x(d) + A_y(d)\bigr),
 \end{equation}
 and prove in Lean~4 (\texttt{sIntra\_eq\_zero\_iff\_no\_intra\_collision}) that $\Sintra(x, y) = 0$ if and only if neither $x$ nor $y$ has any cyclic lag collision below $B$. We also compute the exact hypergeometric block-weight variance $\Vintra(x, y)$ using the exact per-lag bit-pair covariance $\gamma_{x,y}(d)$ induced by fixed-weight sampling of $(r_1, r_2, e_1)$.
@@ -225,35 +410,22 @@ $\Vintra(x, y)$ (exact hypergeom., ours) & $r = 1.0000$ & $0.7740$ ($\Delta R^2 
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:mtv_cmp} confirms the algebraic prediction: our exact hypergeometric $\Vmtv$ reproduces MTV's reported HQC-1 cross-key standard deviation (`10.5845` vs.\ `10.59` in~\cite{MTV25}), is essentially uncorrelated with $\Vintra$ ($r = +0.0041$), and explains only $0.01\%$ of per-key inner-block DFR variance, whereas $\Sintra$ and $\Vintra$ explain $77.4\%$.
+Table~\ref{tab:mtv_cmp} confirms the algebraic prediction: our exact hypergeometric $\Vmtv$ reproduces MTV's reported HQC-1 cross-key standard deviation (\texttt{10.5845} vs.\ \texttt{10.59} in~\cite{MTV25}), is essentially uncorrelated with $\Vintra$ ($r = +0.0041$), and explains only $0.01\%$ of per-key inner-block DFR variance, whereas $\Sintra$ and $\Vintra$ explain $77.4\%$.
 
 % ============================================================================
 \section{Rare-Event Joint Moments and Out-of-Sample Validation}
 \label{sec:rare}
 % ============================================================================
 
-\subsection{Model~2 Maximizers (Partial Outward-Rounded Estimator)}
-Using \texttt{scripts/certify\_mds\_outward.c} (IEEE-754 \texttt{FE\_UPWARD} / \texttt{FE\_DOWNWARD} directed rounding for inner-code polynomial convolution, with \texttt{FE\_TONEAREST} on the Eq.~(8) weight PMF and a 2048-point Fourier grid; explicitly classified as a \emph{semi-rigorous} estimator rather than a full-chain MPFR/Arb interval certificate), we locate the Model~2 MDS upper-bound maximizer $\widehat{W}^\star$ and 90\% mass window for all three NIST parameter sets (Table~\ref{tab:mds_max}).
+At the Model~2 maximizer $\widehat{W}^\star = 6454$ ($+6.61\sigma$, $90\%$ mass window $[6374, 6534]$) for HQC-1, we investigate how key-conditioned failure moments scale with the standardized local clustering score $z = (\Sintra - \mu_S)/\sigma_S$.
 
-\begin{table}[ht]
-\centering
-\caption{Partial outward-rounded Model~2 $\log_2(\DFR)$ estimates and maximizers $\widehat{W}^\star$. All entries are \emph{non-certified, semi-rigorous} estimates (directed rounding on the inner convolution only; the Eq.~(8) weight PMF uses \texttt{FE\_TONEAREST} on a 2048-point grid, not a full-chain MPFR/Arb interval). The displayed precision does not imply certified digits.}
-\label{tab:mds_max}
-\begin{tabular}{@{}lccc@{}}
-\toprule
-Parameter Set & Partial \texttt{FE\_UPWARD} $\log_2(\DFR)$ & Maximizer $\widehat{W}^\star$ & 90\% Mass Window \\
-\midrule
-HQC-1 & $-128.3601$ & $6454$ ($+6.61\sigma$) & $[6374, 6534]$ \\
-HQC-3 & $-196.6955$ & $13636$ ($+7.49\sigma$) & $[13515, 13758]$ \\
-HQC-5 & $-257.5680$ & $22589$ ($+9.45\sigma$) & $[22434, 22744]$ \\
-\bottomrule
-\end{tabular}
-\end{table}
+In \texttt{scripts/exp\_priority1\_saddle\_is.c}, we sample $M = 50{,}000$ uniform random HQC-1 keys to estimate $(\mu_S, \sigma_S)$ and the empirical distribution of $z$, select 11 strictly distinct stratified keys spanning $z \in [-2.50, +5.30]$, and run 5 independently seeded tilted swap Metropolis--Hastings chains per key ($\lambda = 0.123$, acceptance rate $0.544$, slices $W \in [6394, 6514]$). On every sampled error vector, we evaluate the exact Rao--Blackwellized $q_i(e_i)$ via~\eqref{eq:walsh_q} and accumulate the elementary symmetric polynomials $Q_1 = \sum_i q_i$, $Q_2 = \sum_{i < j} q_i q_j$, and $Q_3 = \sum_{i < j < \ell} q_i q_j q_\ell$.
 
-\subsection{Zero-Inclusive Quasi-Likelihood for $Q_1, Q_2, Q_3$ at $W = 6454$}
-In \texttt{scripts/exp\_priority1\_saddle\_is.c}, we sample $M = 50{,}000$ uniform random HQC-1 keys to compute the standardized local clustering score $z = (\Sintra - \mu_S)/\sigma_S$, select 11 strictly distinct stratified keys spanning $z \in [-2.50, +5.30]$, and run 5 independently seeded tilted swap Metropolis--Hastings chains per key ($\lambda = 0.123$, acceptance rate $0.544$, slices $W \in [6394, 6514]$). On every sampled error vector, we evaluate the exact Rao--Blackwellized $q_i(e_i)$ via~\eqref{eq:walsh_q} and accumulate the elementary symmetric polynomials $Q_1 = \sum_i q_i$, $Q_2 = \sum_{i < j} q_i q_j$, and $Q_3 = \sum_{i < j < \ell} q_i q_j q_\ell$.
-
-To eliminate zero-truncation selection bias, we fit a zero-inclusive log-link quasi-likelihood $\log \E[S_{k,w}] = \log n_{k,w} + \theta_0 + \theta_1 (W - 6454) + \theta_2 z_k + \theta_3 (W - 6454) z_k$ via pivot-checked Newton--IRLS, retaining 100\% of slices (including $S_{k,w} = 0$). To avoid cross-key pseudo-replication, we compute Leave-One-Key-Out (LOO) Jackknife standard errors across the 11 distinct keys ($\mathrm{SE}_{\mathrm{key}}$) alongside within-key MCMC replicate standard errors ($\mathrm{SE}_{\mathrm{mcmc}}$). Table~\ref{tab:strat11} reports per-key window summaries, and Table~\ref{tab:moments} summarizes the fitted scaling slopes at $W = 6454$.
+To eliminate zero-truncation selection bias, we fit a zero-inclusive log-link quasi-likelihood
+\[
+  \log \E[S_{k,w}] = \log n_{k,w} + \theta_0 + \theta_1 (W - 6454) + \theta_2 z_k + \theta_3 (W - 6454) z_k
+\]
+via pivot-checked Newton--IRLS, retaining 100\% of slices (including $S_{k,w} = 0$). To avoid cross-key pseudo-replication, we compute Leave-One-Key-Out (LOO) Jackknife standard errors across the 11 distinct keys ($\mathrm{SE}_{\mathrm{key}}$) alongside within-key MCMC replicate standard errors ($\mathrm{SE}_{\mathrm{mcmc}}$). Table~\ref{tab:strat11} reports per-key window summaries, and Table~\ref{tab:moments} summarizes the fitted scaling slopes at $W = 6454$.
 
 \begin{table}[ht]
 \centering
@@ -305,18 +477,85 @@ OOS $c_{3,\mathrm{oos}}$ (15 keys) & $0.20329$ & $0.07066$ & -- & vs.\ $3c_{1,\m
   \item \textbf{Multiplicative moment scaling.} Both paired contrasts $c_2 - 2c_1 = +0.00026 \pm 0.00606$ and $c_3 - 3c_1 = -0.01495 \pm 0.02088$ are statistically indistinguishable from zero, consistent with $Q_k(W, z) \approx A_k(W) e^{k c_1(W) z}$.
   \item \textbf{Predominantly sub-binomial second factorial moments.} Across the 11 keys in $W \in [6444, 6464]$, $8/11$ keys exhibit $Q_2$ ratios below $1$ (and $3/11$ above $1$) relative to both homogeneous $\binom{46}{2}\bar{p}^2$ ($0.7730$ to $1.0426$) and exact per-block inhomogeneous $\sum_{i<j} \hat{p}_i \hat{p}_j$ ($0.7747$ to $1.0442$).
   \item \textbf{Same-baseline inner slack.} At $W = 6454$, the MDS union bound yields $p_{\mathrm{UB}}(6454) = 1.046778 \times 10^{-2}$ ($\log_2 = -6.5779$), whereas the zero-inclusive median-key estimate is $\hat{p}(z=0, 6454) = 8.885404 \times 10^{-3}$ ($\log_2 = -6.8143 \pm 0.0131$ cross-key Jackknife SE), giving $0.2364$ bits of single-block slack.
-  \item \textbf{50,000-key empirical MGF dispersion.} Under a 16th-power outer scaling model (motivated by the RS threshold $t+1 = 16$ and the finite-sample Jensen inequality \texttt{jensen\_pow\_avg\_le}), the empirical moment generating function over $50{,}000$ random keys yields $\widehat{J} = \log_2(\E[e^{16 c_1 z}] / (\E[e^{c_1 z}])^{16}) = +1.1255$ bits, with a 2,000-resample bootstrap 95\% CI of $[+0.9850, +1.2806]$ bits propagating both $\mathrm{SE}_{\mathrm{key}}(c_1)$ and key-distribution variance. \emph{Three caveats bound this figure.} First, the actual RS failure event is $\Pr[\ge t+1 \text{ of } n_1 \text{ block failures}]$, not a literal $16$th power, so $\widehat{J}$ is a dispersion \emph{proxy} rather than a DFR bound. Second, the $16$th-power form extrapolates the multiplicative scaling we verify only at orders $k \in \{1,2,3\}$; closing this gap to $k = 16$ is open problem~(2) of Section~\ref{sec:conclusion}. Third, the order-$16$ MGF is tail-dominated (its effective sample size is only $\mathrm{ESS} = 4643.4 / 50000$, or $\approx 9.3\%$), so the bootstrap CI should be read as a lower bound on the true estimation uncertainty.
+  \item \textbf{50,000-key empirical MGF dispersion proxy.} Under a 16th-power outer scaling model (motivated by the RS threshold $t+1 = 16$ and the finite-sample Jensen inequality \texttt{jensen\_pow\_avg\_le}), the empirical moment generating function over $50{,}000$ random keys yields $\widehat{J} = \log_2(\E[e^{16 c_1 z}] / (\E[e^{c_1 z}])^{16}) = +1.1255$ bits, with a 2,000-resample bootstrap 95\% CI of $[+0.9850, +1.2806]$ bits propagating both $\mathrm{SE}_{\mathrm{key}}(c_1)$ and key-distribution variance. \emph{Three caveats bound this figure.} First, the actual RS failure event is $\Pr[\ge t+1 \text{ of } n_1 \text{ block failures}]$, not a literal $16$th power, so $\widehat{J}$ is a dispersion \emph{proxy} rather than a DFR bound. Second, the $16$th-power form extrapolates multiplicative scaling verified only at orders $k \in \{1,2,3\}$. Third, the order-$16$ MGF is tail-dominated ($\mathrm{ESS} = 4643.4 / 50000 \approx 9.3\%$), so the bootstrap CI should be read as a lower bound on the true estimation uncertainty.
   \item \textbf{Out-of-sample generalization.} On 15 completely independent uniform random HQC-1 keys (separate PRNG seed, unstratified $z \in [-2.30, +1.28]$), evaluating the in-sample model over each key's observed slice weights in $[6444, 6464]$ with zero refitting achieves a window-aligned predictive $R^2 = 0.6196$, and the OOS slope $c_{1,\mathrm{oos}} = 0.09366 \pm 0.01660$ is statistically consistent with the in-sample slope ($z = +1.22$).
 \end{enumerate}
 
 % ============================================================================
-\section{Limitations, Open Problems, and Conclusion}
+\section{Constructive Legal RS Witnesses and Fixed-Message Tie Bias}
+\label{sec:boss2}
+% ============================================================================
+
+Because first-peak tie-breaking~\eqref{eq:first_peak} penalizes codeword bytes $c_b$ with many set bits in their lower 7 bits $c_b \mathbin{\&} \texttt{0x7F}$ (by Theorem~\ref{thm:lt_xor}, the expected two-way tie loss on byte $c_b$ over uniformly distributed single-MSB ties is $(c_b \mathbin{\&} \texttt{0x7F})/127$), an adversary choosing a fixed plaintext $m \in \F_{256}^{16}$ can bias the outer codeword $c = \RS.\mathrm{Encode}(m) \in \F_{256}^{46}$ toward high two-way tie-loss score
+\[
+  \tau(c) = \sum_{b=0}^{45} \frac{c_b \mathbin{\&} \texttt{0x7F}}{127}.
+\]
+A uniform random codeword has $\E[\tau(c)] = 23.000 / 46$ ($50.00\%$ tie loss), whereas the naive all-\texttt{0x7F} plaintext yields a legal codeword with $\tau = 30.622 / 46$ ($66.57\%$).
+
+\paragraph{Constructive legal $\RS[46, 16, 31]$ witnesses.}
+In \texttt{scripts/exp\_boss2\_worst\_msg.c}, we align the systematic $\RS[46, 16, 31]$ encoder verbatim with \texttt{HqcDfr/Witness.lean} (\texttt{rsG}), enforce a startup known-answer test against \texttt{Witness.lean}'s verified 46-byte codeword for $m_1$, and assert all 30 syndromes $c(\alpha^i) = 0$ ($1 \le i \le 30$) on every witness. Multi-restart single-byte coordinate ascent finds the constructive legal witness
+\[
+  m_{\mathrm{opt}} = \texttt{eaffc6ffffffffffffffffffffffffff},
+  \qquad \tau(\RS.\mathrm{Encode}(m_{\mathrm{opt}})) = \frac{4634}{127} \approx 36.488 / 46\;(79.32\%).
+\]
+Independently, two-byte neighborhood search combined with simulated annealing over $\F_2^{128}$ produces an even stronger constructive legal witness
+\[
+  m_{\mathrm{sa}} = \texttt{f0fff3ffff50ff7effffffcfffffffff},
+  \qquad \tau(\RS.\mathrm{Encode}(m_{\mathrm{sa}})) = \frac{4809}{127} \approx 37.866 / 46\;(82.32\%),
+\]
+likewise passing all $30/30$ zero-syndrome checks. Both $m_{\mathrm{opt}}$ and $m_{\mathrm{sa}}$ serve as constructive legal lower-bound witnesses (we do not claim global optimality over $\F_{256}^{16}$).
+
+\paragraph{Unified cross-key 16th-power dispersion proxy.}
+Under the log-link model $p_m(z) = e^{a_m + c_{1,m} z}$ at $W = 6454$, comparing a fixed-message regime $m$ against the uniform-message baseline $u$ across the empirical 50,000-key distribution $z_{\mathrm{all}}$ must account for both the $z = 0$ intercept shift and the difference in cross-key MGFs $M_m(16) = \E_K[e^{16 c_{1,m} z}]$:
+\begin{equation}
+\label{eq:unified_ratio}
+  \log_2 \frac{\E_K[p_m(K)^{16}]}{\E_K[p_u(K)^{16}]}
+  = \frac{16(a_m - a_u)}{\ln 2} + \log_2 \frac{M_m(16)}{M_u(16)}.
+\end{equation}
+Crucially,~\eqref{eq:unified_ratio} avoids double-counting the baseline Jensen inflation $J_u = +1.1255$ bits. Table~\ref{tab:boss2_regimes} reports all five regimes evaluated simultaneously on the same tilted MCMC trajectories at $W = 6454$, with paired LOO Jackknife standard errors across the 11 distinct stratified keys and independent validation on 15 uniform random OOS keys.
+
+\begin{table}[ht]
+\centering
+\caption{Fixed-message tie-bias regimes at $W = 6454$ (HQC-1, \texttt{scripts/exp\_boss2\_worst\_msg.c}). Paired LOO Jackknife SEs reflect cross-key regression variance over the 11 stratified design points with fixed 50,000-key $z_{\mathrm{all}}$; OOS evaluates 15 independent unstratified random keys ($z \in [-2.30, +1.28]$) with a separate PRNG seed.}
+\label{tab:boss2_regimes}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Message Regime & $\hat{p}(z=0)$ & $c_1 \pm \mathrm{SE}_{\mathrm{key}}$ & $z=0$ Shift (bits) & Unified Ratio (bits) & 15-Key OOS (bits) \\
+\midrule
+Best-case ($m = \texttt{00}\cdots\texttt{00}$) & $6.580 \times 10^{-3}$ & $0.08063 \pm 0.00226$ & $-6.9332 \pm 0.1096$ & $-6.6497 \pm 0.0730$ & $-5.8028$ \\
+Uniform random message & $8.885 \times 10^{-3}$ & $0.07325 \pm 0.00212$ & $+0.0000$ & $+0.0000$ & $+0.0000$ \\
+Legal witness $m_{\mathrm{opt}}$ ($79.32\%$) & $1.013 \times 10^{-2}$ & $0.07050 \pm 0.00229$ & $+3.0231 \pm 0.0367$ & $+2.9267 \pm 0.0293$ & $+2.9027$ \\
+Legal witness $m_{\mathrm{sa}}$ ($82.32\%$) & $1.026 \times 10^{-2}$ & $0.07089 \pm 0.00210$ & $+3.3267 \pm 0.0823$ & $+3.2437 \pm 0.0572$ & $+2.8599$ \\
+Worst-case tie envelope & $1.103 \times 10^{-2}$ & $0.06837 \pm 0.00232$ & $+4.9999 \pm 0.0625$ & $+4.8322 \pm 0.0432$ & $+4.3922$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:boss2_regimes} reveals two clean quantitative effects:
+\begin{enumerate}
+  \item \textbf{Substantial legal-codeword dispersion.} Constructive legal $\RS[46,16,31]$ witnesses achieve unified cross-key 16th-power proxy shifts of $+2.9267 \pm 0.0293$ bits ($m_{\mathrm{opt}}$, OOS $+2.9027$ bits) and $+3.2437 \pm 0.0572$ bits ($m_{\mathrm{sa}}$, OOS $+2.8599$ bits) relative to uniform messages, and total gaps of $+9.5764$ bits ($m_{\mathrm{opt}}$) to $+9.8934$ bits ($m_{\mathrm{sa}}$) relative to the tie-immune all-zero message.
+  \item \textbf{Slight slope compression under high tie loss.} Because $c_{1,m}$ is slightly smaller for tie-heavy codewords ($0.07050$--$0.07089$) than for uniform messages ($0.07325$), the unified cross-key ratio~\eqref{eq:unified_ratio} is slightly smaller than the $z = 0$ intercept shift (e.g.\ $+2.9267$ vs.\ $+3.0231$ bits for $m_{\mathrm{opt}}$).
+\end{enumerate}
+
+\begin{remark}[Strict Boundary Between Proxy Ratios and Outer RS DFR]
+The shifts in Table~\ref{tab:boss2_regimes} are inner-block 16th-power dispersion proxies at $W = 6454$. They must \emph{not} be added directly to the certified Model~2 uniform-message bound $-128.3600$ of Table~\ref{tab:boss1_cert} as proof of an actual outer $\RS[46,16,31]$ DFR breach.
+\end{remark}
+
+% ============================================================================
+\section{Limitations, Countermeasure Outlook, and Conclusion}
 \label{sec:conclusion}
 % ============================================================================
 
-Our findings do \emph{not} constitute a practical key-recovery attack against HQC-1: the baseline DFR remains near $2^{-128}$, and a $\approx 1.13$-bit uniform-message key-dispersion shift does not bring failure probabilities into a practically exploitable range. Rather, our results identify concrete gaps in existing HQC DFR proofs and provide a local spectral invariant $\Sintra$ that captures $77.4\%$ of per-key failure variance invisible to global syndrome-weight analyses.
+Our findings do \emph{not} constitute a practical key-recovery attack against HQC-1: the certified Model~2 uniform-message DFR remains strictly below $2^{-128.3600}$, and a $2.9$--$3.2$-bit inner-block fixed-message proxy shift does not bring failure probabilities into a practically exploitable range. Rather, our results close numerical certification gaps in Model~2, expose concrete gaps in existing HQC DFR reductions via pure-kernel Lean~4 witnesses, and isolate the local spectral invariant $\Sintra$ that captures $77.4\%$ of per-key failure variance invisible to global syndrome-weight analyses.
 
-Four open problems remain for future work: (1) extending our uniform-message rare-event analysis to worst-case message DFR $\delta_{\mathrm{PKE}} = \E_K[\max_m D(K, m)]$, (2) directly sampling or bounding high-order $Q_{16}$ joint failure events without relying on a 16th-power extrapolation, (3) upgrading \texttt{certify\_mds\_outward.c} to a full-chain MPFR/Arb interval certificate covering the Eq.~(8) weight PMF, and (4) bridging our Lean~4 algebraic lemmas (\texttt{cyclic\_autocorr\_sum\_fixed\_weight}, \texttt{lt\_xor\_iff\_bit\_zero}) to a full formalization of the uniform-message failure probability~\eqref{eq:walsh_q} and hypergeometric fixed-weight probability space.
+Four concrete directions remain for future work:
+\begin{enumerate}
+  \item \textbf{True outer $\RS[46,16,31]$ rare-event sampling.} Directly estimating or bounding the actual Berlekamp--Massey outer decryption failure event $D$ (distinguishing $D$ from the $\ge 16$ block-error event $F$, given our Lean~4 proof that $F \not\Rightarrow D$) under $m_{\mathrm{sa}}$ and high-$\Sintra$ keys without 16th-power extrapolation.
+  \item \textbf{FO-compatible deterministic countermeasures.} Eliminating fixed-message tie bias while preserving the Fujisaki--Okamoto transformation's deterministic decryption requirement (for example, by replacing smallest-index tie-breaking with a public symmetric rule or a deterministic permutation derived from the ciphertext hash $H(u, v)$, never local true randomness), and benchmarking lightweight KeyGen $\Sintra$ rejection thresholds directly inside the official NIST HQC v5.1 C reference implementation.
+  \item \textbf{Cross-parameter extension.} Extending $\Sintra$ and constructive legal RS witness searches to HQC-3 ($\RS[56,24,33]$) and HQC-5 ($\RS[90,32,59]$).
+  \item \textbf{End-to-end formalization.} Bridging our Lean~4 algebraic lemmas (\texttt{odd\_rep\_walsh\_nonzero}, \texttt{lt\_xor\_iff\_bit\_zero}, \texttt{cyclic\_autocorr\_sum\_fixed\_weight}) to a full formal proof of Theorem~\ref{thm:walsh_q} and the hypergeometric probability space.
+\end{enumerate}
 
 \bibliographystyle{plain}
 \bibliography{references}
@@ -328,12 +567,26 @@ Four open problems remain for future work: (1) extending our uniform-message rar
 % ============================================================================
 \sloppy
 
-Running \texttt{./scripts/audit.sh} on commit \texttt{a6c6058} verifies zero occurrences of \texttt{sorry}, \texttt{native\_decide}, \texttt{axiom}, or \texttt{admit} across all proof files, builds all 3,045 Lake jobs in Lean~\texttt{4.37.0-rc1}, and checks via \texttt{HqcDfr/CheckAxioms.lean} that every one of the 46 unique public declarations depends exclusively on \texttt{[propext, Classical.choice, Quot.sound]}:
+Running \texttt{./scripts/audit.sh} verifies zero occurrences of \texttt{sorry}, \texttt{native\_decide}, \texttt{axiom}, or \texttt{admit} across all proof files, builds all 3,045 Lake jobs in Lean~\texttt{4.37.0-rc1}, and checks via \texttt{HqcDfr/CheckAxioms.lean} that every one of the 46 unique public declarations depends exclusively on \texttt{[propext, Classical.choice, Quot.sound]}:
 \begin{itemize}
   \item \textbf{\texttt{HqcDfr/Core.lean} (12):} \texttt{overlapCount\_eq\_zero\_of\_gt\_w}, \texttt{prop\_6\_1\_1\_count\_sum}, \texttt{pTilde\_nonneg}, \texttt{pTilde\_le\_one}, \texttt{prop\_6\_1\_2\_sum\_one}, \texttt{pStar\_nonneg}, \texttt{pStar\_le\_one}, \texttt{prop\_6\_1\_3\_nonneg}, \texttt{vandermonde\_split}, \texttt{s\_minus\_le\_s\_plus}, \texttt{prop\_6\_1\_4\_vandermonde\_absorption}, \texttt{theorem\_6\_1\_binomial\_tail\_mono}.
   \item \textbf{\texttt{HqcDfr/Witness.lean} (17):} \texttt{systematic\_errors\_exceed\_degree\_uncorrectable}, \texttt{convBit\_append\_right}, \texttt{listBit\_shift}, \texttt{convBit\_shift\_cancel}, \texttt{witness\_weights\_valid}, \texttt{witness\_conv\_cancel}, \texttt{rsG\_has\_30\_roots}, \texttt{witness\_block\_masks\_weights}, \texttt{hqc1\_witness\_m0\_succeeds}, \texttt{hqc1\_witness\_m1\_fails}, \texttt{hqc1\_witness\_shifted\_m1\_succeeds}, \texttt{witness\_err1\_blocks\_eq}, \texttt{hqc1\_e2e\_m0\_succeeds}, \texttt{hqc1\_e2e\_m1\_fails}, \texttt{hqcErrBit\_shift\_all}, \texttt{witness\_errShift\_blocks\_eq}, \texttt{hqc1\_e2e\_shifted\_m1\_succeeds}.
   \item \textbf{\texttt{HqcDfr/MdsBound.lean} (5):} \texttt{indicator\_ge\_le\_choose}, \texttt{mdsInnerA\_le\_choose}, \texttt{mdsInnerA\_zero\_of\_lt\_half}, \texttt{coeff\_mul\_pow\_le\_eval}, \texttt{coeff\_le\_eval\_div\_pow}.
   \item \textbf{\texttt{HqcDfr/KeySpectrum.lean} (12):} \texttt{block\_variance\_triangular\_sum}, \texttt{symmDiff\_card\_add\_two\_inter}, \texttt{pairBias\_mono\_autocorr}, \texttt{cyclic\_autocorr\_sum\_fixed\_weight}, \texttt{sIntra\_eq\_zero\_iff\_no\_intra\_collision}, \texttt{sIntra\_eq\_zero\_of\_no\_intra\_collision}, \texttt{odd\_rep\_walsh\_nonzero}, \texttt{odd\_rep\_walsh\_nonzero\_of\_h0\_zero}, \texttt{lt\_xor\_iff\_bit\_zero}, \texttt{bernoulli\_rat\_ineq}, \texttt{jensen\_pow\_avg\_le}, \texttt{jensen\_sq\_exact\_gap}.
+\end{itemize}
+
+\section{Reproducibility and Artifact Commands}
+\label{app:repro}
+
+All numerical tables and formal proofs in this manuscript are reproducible from the \texttt{hqc-dfr-lean} repository using the following commands:
+\begin{itemize}
+  \item \textbf{Lean~4 pure-kernel audit (Section~\ref{sec:witness}--\ref{sec:spectrum}):} \texttt{./scripts/audit.sh}
+  \item \textbf{Exact 1-WHT differential check (Section~\ref{sec:walsh}):} \texttt{clang -O3 scripts/verify\_walsh\_q.c -lm -o /tmp/verify\_walsh\_q \&\& /tmp/verify\_walsh\_q}
+  \item \textbf{Model~2 full-chain interval certificate (Section~\ref{sec:boss1}, pure-C fallback):} \texttt{clang -O3 -Wall -Wextra -frounding-math scripts/certify\_mds\_full\_interval.c -lm -o /tmp/certify\_mds\_full\_interval \&\& /tmp/certify\_mds\_full\_interval}
+  \item \textbf{Model~2 full-chain interval certificate (Section~\ref{sec:boss1}, 128-bit MPFR mode):} \texttt{clang -O3 -Wall -Wextra -frounding-math -DUSE\_MPFR scripts/certify\_mds\_full\_interval.c -lmpfr -lgmp -lm -o /tmp/certify\_mds\_full\_interval\_mpfr \&\& /tmp/certify\_mds\_full\_interval\_mpfr}
+  \item \textbf{MTV vs.\ $\Sintra$ comparison (Section~\ref{sec:spectrum}):} \texttt{clang -O3 scripts/exp\_priority1\_saddle\_mtv.c -lm -o /tmp/exp\_mtv \&\& /tmp/exp\_mtv}
+  \item \textbf{Rare-event $Q_1, Q_2, Q_3$ and 15-key OOS (Section~\ref{sec:rare}):} \texttt{clang -O3 scripts/exp\_priority1\_saddle\_is.c -lm -o /tmp/exp\_is \&\& /tmp/exp\_is}
+  \item \textbf{Constructive legal RS witnesses $m_{\mathrm{opt}}, m_{\mathrm{sa}}$ (Section~\ref{sec:boss2}):} \texttt{clang -O3 -Wall -Wextra scripts/exp\_boss2\_worst\_msg.c -lm -o /tmp/exp\_boss2 \&\& /tmp/exp\_boss2}
 \end{itemize}
 
 \end{document}
