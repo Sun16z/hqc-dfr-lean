@@ -1,17 +1,21 @@
 /*
- * Boss #2: Worst-Case Message Attack (delta_PKE = E_K[max_m D(K, m)])
- *          + Local Secret-Key Clustering (S_intra) Amplification at W = 6454 (HQC-1)
+ * Boss #2 (Red-Team Hardened v2): Fixed-Message Tie-Breaking Bias + Local Secret-Key (S_intra)
+ *          Dispersion Proxy at W = 6454 (HQC-1)
  *
- * Evaluates FOUR exact inner-block failure regimes simultaneously via 1-WHT per block
- * (using the Lean-4-proved bitwise tie-breaking identity lt_xor_iff_bit_zero):
- *   1. Best-case fixed message m_zero = 00..00 (RS codeword = all 0x00, wins 100% of ties)
- *   2. Uniform random message m ~ U(F_2^128) (exact q_i = 1 - 2^{-|H|})
- *   3. Optimal real adversarial RS[46, 16, 31] codeword c_opt = RS.Encode(m_opt)
- *      maximizing expected 2-way tie loss sum_{b=0}^{45} (c_b mod 128) / 127
- *   4. Theoretical worst-case tie envelope q_worst (loses 100% of all ties)
+ * Fixes ALL P0/P1 findings from the bde6a83 red-team audit:
+ *   - P0-01: Uses the EXACT verified HQC v5.1 RS[46, 16, 31] generator polynomial rsG copied
+ *            verbatim from HqcDfr/Witness.lean L251, enforced by a fail-fast 30-syndrome check
+ *            AND exact KAT against Witness.lean's verified rsEncode(msg1) codeword.
+ *   - P0-09/10: Reports the UNIFIED cross-key 16th-power proxy ratio
+ *               log2(E_K[p_m(K)^16] / E_K[p_u(K)^16]) = 16*(a_m - a_u)/ln(2) + log2(M_m(16)/M_u(16))
+ *               separately from z=0 intercept shift and per-regime Jensen inflation J_m.
+ *   - P1-01: Runs independent 15-key out-of-sample (OOS) validation across all 4 regimes.
+ *   - P1-02: Restores fail-fast slot completeness (has_key) & zero-duplicate key assertions.
+ *   - P1-03: Computes paired LOO Jackknife SE for both z=0 shift and unified cross-key ratio.
+ *   - P1-05: Enforces strict Newton-IRLS convergence assertion on every fit.
  *
- * Uses the exact same 11 distinct stratified HQC-1 keys (5 replicates/key) and 15 independent
- * OOS keys as exp_priority1_saddle_is.c, with zero-inclusive Newton-IRLS and LOO Jackknife SEs.
+ * Scope note: Quantifies model-dependent 16th-power inner-block dispersion proxies (not certified
+ * bounds on the true outer RS failure probability Pr[>=16 of 46]).
  *
  * Compile: clang -O3 -Wall -Wextra scripts/exp_boss2_worst_msg.c -lm -o scripts/exp_boss2_worst_msg
  */
@@ -36,11 +40,11 @@
 #define W_MAX      6514
 #define W_SPAN     (W_MAX - W_MIN + 1)
 
-/* Exact HQC-1 RS[46, 16, 31] generator polynomial over GF(256) (0x11B, alpha=0x03) */
+/* Exact HQC v5.1 RS[46, 16, 31] generator polynomial verbatim from HqcDfr/Witness.lean L251 */
 static const uint8_t RS_G[31] = {
-    74, 81, 224, 152, 232, 121, 148, 227, 47, 50,
-    181, 134, 179, 240, 223, 52, 210, 88, 219, 108,
-    5, 198, 23, 212, 16, 200, 15, 228, 128, 217, 1
+    74, 81, 224, 114, 221, 115, 110, 88, 91, 151,
+    139, 151, 84, 184, 21, 242, 97, 199, 87, 113,
+    104, 184, 197, 111, 89, 81, 156, 71, 128, 217, 1
 };
 
 static inline uint8_t gf256_mul(uint8_t a, uint8_t b) {
@@ -55,18 +59,62 @@ static inline uint8_t gf256_mul(uint8_t a, uint8_t b) {
     return res;
 }
 
-/* Systematic RS[46, 16, 31] encoder matching HQC v5.1 Spec pp. 23-31 (parity [0..29], msg [30..45]) */
+static uint8_t gf256_pow(uint8_t a, int e) {
+    uint8_t r = 1;
+    while (e > 0) {
+        if (e & 1) r = gf256_mul(r, a);
+        a = gf256_mul(a, a);
+        e >>= 1;
+    }
+    return r;
+}
+
+static uint8_t gf256_eval(const uint8_t *poly, int len, uint8_t x) {
+    uint8_t acc = 0;
+    for (int i = len - 1; i >= 0; i--) acc = gf256_mul(acc, x) ^ poly[i];
+    return acc;
+}
+
+/* Systematic RS[46, 16, 31] encoder matching HQC v5.1 Spec pp. 24-25 & HqcDfr/Witness.lean */
 static void rs_encode(const uint8_t msg[HQC_K1], uint8_t cw[HQC_N1]) {
     uint8_t rem[30] = {0};
     for (int i = HQC_K1 - 1; i >= 0; i--) {
         uint8_t fb = msg[i] ^ rem[29];
-        for (int j = 29; j > 0; j--) {
-            rem[j] = rem[j - 1] ^ gf256_mul(fb, RS_G[j]);
-        }
+        for (int j = 29; j > 0; j--) rem[j] = rem[j - 1] ^ gf256_mul(fb, RS_G[j]);
         rem[0] = gf256_mul(fb, RS_G[0]);
     }
     memcpy(cw, rem, 30);
     memcpy(cw + 30, msg, HQC_K1);
+}
+
+/* Fail-fast 30-syndrome verifier: asserts cw(alpha^i) == 0 for all i = 1..30 */
+static void assert_valid_rs_codeword(const uint8_t cw[HQC_N1], const char *label) {
+    for (int i = 1; i <= 30; i++) {
+        uint8_t alpha_i = gf256_pow(0x03, i);
+        uint8_t syn = gf256_eval(cw, HQC_N1, alpha_i);
+        if (syn != 0) {
+            fprintf(stderr, "FATAL: RS codeword '%s' failed syndrome %d (got %u != 0)!\n", label, i, syn);
+            exit(1);
+        }
+    }
+}
+
+/* Verify rs_encode against HqcDfr/Witness.lean's machine-checked KAT for msg1 = 00..40 */
+static void verify_rs_kat(void) {
+    static const uint8_t expected_cw1[HQC_N1] = {
+        127, 34, 242, 84, 32, 228, 12, 52, 4, 160, 212, 112, 15, 67, 208, 230,
+        108, 1, 62, 114, 128, 149, 55, 159, 211, 117, 85, 41, 246, 72,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64
+    };
+    uint8_t msg1[HQC_K1] = {0};
+    msg1[15] = 0x40;
+    uint8_t cw1[HQC_N1];
+    rs_encode(msg1, cw1);
+    if (memcmp(cw1, expected_cw1, HQC_N1) != 0) {
+        fprintf(stderr, "FATAL: rs_encode(msg1) mismatch against Witness.lean KAT!\n");
+        exit(1);
+    }
+    assert_valid_rs_codeword(cw1, "KAT_msg1");
 }
 
 typedef struct { uint64_t s[4]; } Rng;
@@ -99,11 +147,6 @@ static inline uint64_t rand_bounded(Rng *r, uint64_t bound) {
 static inline double rand_u01(Rng *r) {
     return (double)(rng_next(r) >> 11) * (1.0 / 9007199254740992.0);
 }
-static double rand_normal(Rng *r) {
-    double u1 = rand_u01(r); if (u1 < 1e-15) u1 = 1e-15;
-    double u2 = rand_u01(r);
-    return sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
-}
 static void sample_weight(Rng *r, int *pos, int weight, uint8_t *used) {
     int cnt = 0;
     while (cnt < weight) {
@@ -117,12 +160,11 @@ static void sort_key(int *x, int *y) {
     qsort(x, HQC_W, sizeof(int), cmp_int);
     qsort(y, HQC_W, sizeof(int), cmp_int);
 }
-static int cmp_double(const void *a, const void *b) {
-    double da = *(const double *)a, db = *(const double *)b;
-    return (da > db) - (da < db);
+static int keys_equal(const int *x1, const int *y1, const int *x2, const int *y2) {
+    return (memcmp(x1, x2, HQC_W * sizeof(int)) == 0) &&
+           (memcmp(y1, y2, HQC_W * sizeof(int)) == 0);
 }
 
-/* Search for a real RS[46,16,31] codeword maximizing expected 2-way tie loss sum_b (c_b & 0x7F)/127 */
 static double cw_tie_score(const uint8_t cw[HQC_N1]) {
     double s = 0.0;
     for (int b = 0; b < HQC_N1; b++) s += (double)(cw[b] & 0x7F) / 127.0;
@@ -133,20 +175,14 @@ static void find_optimal_adv_codeword(uint8_t best_msg[HQC_K1], uint8_t best_cw[
     Rng rng;
     rng_seed(&rng, 0xBAD0C0DE20261207ULL);
     uint8_t msg[HQC_K1], cw[HQC_N1];
-    /* Start from all-0x7F (all 16 systematic bytes lose 100% of ties) */
     memset(best_msg, 0x7F, HQC_K1);
     rs_encode(best_msg, best_cw);
     double best_sc = cw_tie_score(best_cw);
 
-    /* Multi-start coordinate ascent over GF(256)^16 */
     for (int restart = 0; restart < 200; restart++) {
-        if (restart == 0) {
-            memset(msg, 0x7F, HQC_K1);
-        } else if (restart == 1) {
-            memset(msg, 0xFF, HQC_K1);
-        } else {
-            for (int i = 0; i < HQC_K1; i++) msg[i] = (uint8_t)rand_bounded(&rng, 256);
-        }
+        if (restart == 0) memset(msg, 0x7F, HQC_K1);
+        else if (restart == 1) memset(msg, 0xFF, HQC_K1);
+        else for (int i = 0; i < HQC_K1; i++) msg[i] = (uint8_t)rand_bounded(&rng, 256);
         rs_encode(msg, cw);
         double cur_sc = cw_tie_score(cw);
         int improved = 1;
@@ -158,9 +194,7 @@ static void find_optimal_adv_codeword(uint8_t best_msg[HQC_K1], uint8_t best_cw[
                     msg[i] = (uint8_t)v;
                     rs_encode(msg, cw);
                     double sc = cw_tie_score(cw);
-                    if (sc > cur_sc + 1e-12) {
-                        cur_sc = sc; best_val = (uint8_t)v; improved = 1;
-                    }
+                    if (sc > cur_sc + 1e-12) { cur_sc = sc; best_val = (uint8_t)v; improved = 1; }
                 }
                 msg[i] = best_val;
             }
@@ -171,25 +205,16 @@ static void find_optimal_adv_codeword(uint8_t best_msg[HQC_K1], uint8_t best_cw[
             rs_encode(best_msg, best_cw);
         }
     }
+    assert_valid_rs_codeword(best_cw, "m_opt");
 }
 
-/*
- * Single 1-WHT evaluation returning all 4 failure regimes for block blk_idx:
- *   q_out[0] = m_zero (00..00, wins all ties)
- *   q_out[1] = uniform random message (1 - 2^{-|H|})
- *   q_out[2] = real adversarial RS codeword byte cw_adv_byte
- *   q_out[3] = worst-case tie envelope (loses all ties)
- */
 static inline void walsh_eval_4regimes(const uint64_t *err_bits, int blk_idx,
                                        uint8_t cw_adv_byte, double q_out[4]) {
     const uint64_t *ew = err_bits + blk_idx * 6;
     int wt = __builtin_popcountll(ew[0]) + __builtin_popcountll(ew[1])
            + __builtin_popcountll(ew[2]) + __builtin_popcountll(ew[3])
            + __builtin_popcountll(ew[4]) + __builtin_popcountll(ew[5]);
-    if (wt < 96) {
-        q_out[0] = q_out[1] = q_out[2] = q_out[3] = 0.0;
-        return;
-    }
+    if (wt < 96) { q_out[0] = q_out[1] = q_out[2] = q_out[3] = 0.0; return; }
 
     int32_t h[128];
     for (int i = 0; i < 128; i++) {
@@ -204,27 +229,16 @@ static inline void walsh_eval_4regimes(const uint64_t *err_bits, int blk_idx,
         memcpy(h, tmp, sizeof(h));
     }
     h[0] -= 192;
-    if (h[0] > 0) {
-        q_out[0] = q_out[1] = q_out[2] = q_out[3] = 1.0;
-        return;
-    }
+    if (h[0] > 0) { q_out[0] = q_out[1] = q_out[2] = q_out[3] = 1.0; return; }
 
-    int a0 = -h[0];
-    int max_other = 0;
+    int a0 = -h[0], max_other = 0;
     for (int j = 1; j < 128; j++) {
         int av = h[j] < 0 ? -h[j] : h[j];
         if (av > max_other) max_other = av;
     }
-    if (max_other > a0) {
-        q_out[0] = q_out[1] = q_out[2] = q_out[3] = 1.0;
-        return;
-    }
-    if (max_other < a0) {
-        q_out[0] = q_out[1] = q_out[2] = q_out[3] = 0.0;
-        return;
-    }
+    if (max_other > a0) { q_out[0] = q_out[1] = q_out[2] = q_out[3] = 1.0; return; }
+    if (max_other < a0) { q_out[0] = q_out[1] = q_out[2] = q_out[3] = 0.0; return; }
 
-    /* Exact tie: h[0] < 0 and max_other == a0 */
     unsigned msb_mask = 0;
     for (int j = 1; j < 128; j++) {
         int av = h[j] < 0 ? -h[j] : h[j];
@@ -234,10 +248,10 @@ static inline void walsh_eval_4regimes(const uint64_t *err_bits, int blk_idx,
         }
     }
     int k = __builtin_popcount(msb_mask);
-    q_out[0] = 0.0;                                       /* m = 00..00 wins all ties */
-    q_out[1] = (double)(256 - (256 >> k)) / 256.0;        /* uniform message */
-    q_out[2] = ((cw_adv_byte & 0x7Fu) & msb_mask) ? 1.0 : 0.0; /* exact RS codeword byte */
-    q_out[3] = 1.0;                                       /* worst-case tie envelope */
+    q_out[0] = 0.0;
+    q_out[1] = (double)(256 - (256 >> k)) / 256.0;
+    q_out[2] = ((cw_adv_byte & 0x7Fu) & msb_mask) ? 1.0 : 0.0;
+    q_out[3] = 1.0;
 }
 
 static double compute_S_intra(const int *x, const int *y) {
@@ -274,11 +288,7 @@ static inline int apply_conv_swap(uint64_t *err, const int *key, int old_pos, in
 }
 
 typedef struct { int x[HQC_W], y[HQC_W]; double S, z; } KeySample;
-
-typedef struct {
-    double sum_q[4][W_SPAN];
-    long long cnt[W_SPAN];
-} ChainStats4;
+typedef struct { double sum_q[4][W_SPAN]; long long cnt[W_SPAN]; } ChainStats4;
 
 static void run_tilted_chain4(Rng *rng, const int *x, const int *y, const uint8_t cw_adv[HQC_N1],
                               double lambda, int burn_steps, int n_samples, int thin_steps,
@@ -309,38 +319,28 @@ static void run_tilted_chain4(Rng *rng, const int *x, const int *y, const uint8_
 
     long long total_steps = (long long)burn_steps + (long long)n_samples * thin_steps;
     for (long long step = 0; step < total_steps; step++) {
-        int which = (int)rand_bounded(rng, 11);
-        int delta = 0;
+        int which = (int)rand_bounded(rng, 11), delta = 0;
         if (which < 5) {
-            int idx = (int)rand_bounded(rng, HQC_WR);
-            int old_p = r2[idx], new_p;
+            int idx = (int)rand_bounded(rng, HQC_WR), old_p = r2[idx], new_p;
             do { new_p = (int)rand_bounded(rng, HQC_N); } while (in_r2[new_p]);
             delta = apply_conv_swap(err, x, old_p, new_p);
             if (delta >= 0 || lambda == 0.0 || rand_u01(rng) < exp(lambda * (double)delta)) {
                 in_r2[old_p] = 0; in_r2[new_p] = 1; r2[idx] = new_p; W_cur += delta;
-            } else {
-                apply_conv_swap(err, x, new_p, old_p);
-            }
+            } else apply_conv_swap(err, x, new_p, old_p);
         } else if (which < 10) {
-            int idx = (int)rand_bounded(rng, HQC_WR);
-            int old_p = r1[idx], new_p;
+            int idx = (int)rand_bounded(rng, HQC_WR), old_p = r1[idx], new_p;
             do { new_p = (int)rand_bounded(rng, HQC_N); } while (in_r1[new_p]);
             delta = apply_conv_swap(err, y, old_p, new_p);
             if (delta >= 0 || lambda == 0.0 || rand_u01(rng) < exp(lambda * (double)delta)) {
                 in_r1[old_p] = 0; in_r1[new_p] = 1; r1[idx] = new_p; W_cur += delta;
-            } else {
-                apply_conv_swap(err, y, new_p, old_p);
-            }
+            } else apply_conv_swap(err, y, new_p, old_p);
         } else {
-            int idx = (int)rand_bounded(rng, HQC_WE);
-            int old_p = e1[idx], new_p;
+            int idx = (int)rand_bounded(rng, HQC_WE), old_p = e1[idx], new_p;
             do { new_p = (int)rand_bounded(rng, HQC_N); } while (in_e1[new_p]);
             delta = flip_bit_delta(err, old_p) + flip_bit_delta(err, new_p);
             if (delta >= 0 || lambda == 0.0 || rand_u01(rng) < exp(lambda * (double)delta)) {
                 in_e1[old_p] = 0; in_e1[new_p] = 1; e1[idx] = new_p; W_cur += delta;
-            } else {
-                flip_bit_delta(err, new_p); flip_bit_delta(err, old_p);
-            }
+            } else { flip_bit_delta(err, new_p); flip_bit_delta(err, old_p); }
         }
 
         if (step >= burn_steps && ((step - burn_steps) % thin_steps == 0)) {
@@ -394,7 +394,8 @@ static void fit_quasilik4(const ChainStats4 *stats, const double *zs, int n_keys
     }
     theta[0] = log((tot_S > 1e-15) ? (tot_S / tot_n) : 1e-6);
     theta[1] = 0.005; theta[2] = 0.075; theta[3] = 0.0;
-    for (int it = 0; it < 40; it++) {
+    int converged = 0;
+    for (int it = 0; it < 50; it++) {
         double H[4][4] = {{0}}, g[4] = {0};
         for (int k = 0; k < n_keys; k++) {
             double z = zs[k];
@@ -416,67 +417,70 @@ static void fit_quasilik4(const ChainStats4 *stats, const double *zs, int n_keys
             }
         }
         double step[4];
-        if (!solve4_checked(H, g, step)) { fprintf(stderr, "Singular Hessian!\n"); exit(1); }
+        if (!solve4_checked(H, g, step)) { fprintf(stderr, "FATAL: Singular Hessian (regime=%d)\n", regime); exit(1); }
         double max_step = 0.0;
         for (int i = 0; i < 4; i++) { theta[i] += step[i]; if (fabs(step[i]) > max_step) max_step = fabs(step[i]); }
-        if (max_step < 1e-10) break;
+        if (max_step < 1e-10) { converged = 1; break; }
     }
+    if (!converged) { fprintf(stderr, "FATAL: Newton-IRLS failed to converge (regime=%d)!\n", regime); exit(1); }
 }
 
-static void jackknife_regime(const ChainStats4 *stats, const double *zs, int n_keys, int regime,
-                             double *se_a0, double *se_c1) {
-    ChainStats4 *sub = (ChainStats4 *)malloc((size_t)(n_keys - 1) * sizeof(ChainStats4));
-    double *sub_z = (double *)malloc((size_t)(n_keys - 1) * sizeof(double));
-    double a0s[15], c1s[15];
-    for (int leave = 0; leave < n_keys; leave++) {
-        int idx = 0;
-        for (int k = 0; k < n_keys; k++) {
-            if (k == leave) continue;
-            sub[idx] = stats[k]; sub_z[idx] = zs[k]; idx++;
-        }
-        double th[4];
-        fit_quasilik4(sub, sub_z, n_keys - 1, regime, th);
-        a0s[leave] = th[0]; c1s[leave] = th[2];
+static void eval_mgf_all(const double *z_all, int M_dist, double c, double *M1_out, double *M16_out) {
+    double m1 = 0.0, m16 = 0.0;
+    for (int i = 0; i < M_dist; i++) {
+        m1 += exp(c * z_all[i]);
+        m16 += exp(16.0 * c * z_all[i]);
     }
-    double ma = 0, mc = 0, sa = 0, sc = 0;
-    for (int i = 0; i < n_keys; i++) { ma += a0s[i]; mc += c1s[i]; }
-    ma /= n_keys; mc /= n_keys;
-    for (int i = 0; i < n_keys; i++) { sa += (a0s[i]-ma)*(a0s[i]-ma); sc += (c1s[i]-mc)*(c1s[i]-mc); }
-    *se_a0 = sqrt(((double)(n_keys - 1) / (double)n_keys) * sa);
-    *se_c1 = sqrt(((double)(n_keys - 1) / (double)n_keys) * sc);
-    free(sub); free(sub_z);
+    *M1_out = m1 / (double)M_dist;
+    *M16_out = m16 / (double)M_dist;
+}
+
+static double jackknife_se(const double *vals, int n) {
+    double m = 0.0, ss = 0.0;
+    for (int i = 0; i < n; i++) m += vals[i];
+    m /= (double)n;
+    for (int i = 0; i < n; i++) ss += (vals[i] - m) * (vals[i] - m);
+    return sqrt(((double)(n - 1) / (double)n) * ss);
 }
 
 int main(void) {
-    /* 1. Find optimal real adversarial RS[46,16,31] codeword */
+    /* 0. Fail-fast KAT + 30-syndrome verification of RS[46,16,31] encoder */
+    verify_rs_kat();
+
+    /* 1. Find optimal LEGAL RS[46,16,31] codeword maximizing expected 2-way tie loss */
     uint8_t msg_opt[HQC_K1], cw_opt[HQC_N1];
     find_optimal_adv_codeword(msg_opt, cw_opt);
     double sc_opt = cw_tie_score(cw_opt);
+
     uint8_t msg_7f[HQC_K1], cw_7f[HQC_N1];
     memset(msg_7f, 0x7F, HQC_K1); rs_encode(msg_7f, cw_7f);
+    assert_valid_rs_codeword(cw_7f, "all_0x7F");
     double sc_7f = cw_tie_score(cw_7f);
 
-    printf("=======================================================================================================\n");
-    printf("Boss #2: Worst-Case Message Attack + Weak-Key S_intra Amplification at W = 6454 (HQC-1)\n");
-    printf("=======================================================================================================\n");
-    printf("Real RS[46,16,31] adversarial codeword search (expected 2-way tie loss sum_b (c_b & 0x7F)/127):\n");
+    printf("================================================================================================================\n");
+    printf("Boss #2 (Red-Team Hardened v2): Legal RS[46,16,31] Fixed-Message + S_intra Dispersion Proxy at W = 6454 (HQC-1)\n");
+    printf("RS KAT (Witness.lean msg1) & 30-syndrome checks: PASS (0/30 nonzero syndromes)\n");
+    printf("================================================================================================================\n");
+    printf("Legal RS[46,16,31] codeword search (expected 2-way tie loss sum_b (c_b & 0x7F)/127):\n");
     printf("  Uniform random codeword expectation : 23.000 / 46 (50.00%% tie loss)\n");
-    printf("  All-0x7F message (7F..7F)           : %.3f / 46 (%.2f%% tie loss)\n", sc_7f, 100.0 * sc_7f / 46.0);
-    printf("  Optimized RS codeword m_opt         : %.3f / 46 (%.2f%% tie loss)\n", sc_opt, 100.0 * sc_opt / 46.0);
+    printf("  All-0x7F legal RS codeword          : %.3f / 46 (%.2f%% tie loss)\n", sc_7f, 100.0 * sc_7f / 46.0);
+    printf("  Optimized legal RS codeword m_opt   : %.3f / 46 (%.2f%% tie loss)\n", sc_opt, 100.0 * sc_opt / 46.0);
     printf("  m_opt hex: ");
     for (int i = 0; i < HQC_K1; i++) printf("%02x", msg_opt[i]);
     printf("\n\n");
     fflush(stdout);
 
-    /* 2. Exact same 50,000-key pool & 11 distinct stratified keys as exp_priority1_saddle_is.c */
+    /* 2. Sample 50,000 uniform random HQC-1 keys & select 11 strictly distinct stratified keys */
     Rng key_rng;
     rng_seed(&key_rng, 0x2026120600000001ULL);
     uint8_t used[HQC_N] = {0};
     const int M_DIST = 50000;
     double *S_all = (double *)malloc((size_t)M_DIST * sizeof(double));
+    double *z_all = (double *)malloc((size_t)M_DIST * sizeof(double));
     double targets[11] = {-2.5, -1.5, -0.5, 0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0, 99.0};
     KeySample strat[11];
     double best_dist[11]; for (int k = 0; k < 11; k++) best_dist[k] = 1e30;
+    int has_key[11] = {0};
     double max_S = -1.0;
 
     int x[HQC_W], y[HQC_W];
@@ -494,7 +498,8 @@ int main(void) {
         S_all[i] = S; s1 += S; s2 += S * S;
         double z0 = (S - mu0) / sd0;
         if (S > max_S) {
-            max_S = S; memcpy(strat[10].x, x, sizeof(x)); memcpy(strat[10].y, y, sizeof(y)); strat[10].S = S; continue;
+            max_S = S; memcpy(strat[10].x, x, sizeof(x)); memcpy(strat[10].y, y, sizeof(y));
+            strat[10].S = S; has_key[10] = 1; continue;
         }
         int best_slot = -1; double best_improve = 0.0;
         for (int k = 0; k < 10; k++) {
@@ -503,14 +508,25 @@ int main(void) {
         }
         if (best_slot >= 0) {
             best_dist[best_slot] = fabs(z0 - targets[best_slot]);
-            memcpy(strat[best_slot].x, x, sizeof(x)); memcpy(strat[best_slot].y, y, sizeof(y)); strat[best_slot].S = S;
+            memcpy(strat[best_slot].x, x, sizeof(x)); memcpy(strat[best_slot].y, y, sizeof(y));
+            strat[best_slot].S = S; has_key[best_slot] = 1;
         }
     }
+    for (int k = 0; k < 11; k++) {
+        if (!has_key[k]) { fprintf(stderr, "FATAL: Unfilled stratified slot %d!\n", k); return 1; }
+    }
+    for (int i = 0; i < 11; i++)
+        for (int j = i + 1; j < 11; j++)
+            if (keys_equal(strat[i].x, strat[i].y, strat[j].x, strat[j].y)) {
+                fprintf(stderr, "FATAL: Duplicate stratified keys (%d, %d)!\n", i, j); return 1;
+            }
+
     double mu_S = s1 / M_DIST, sd_S = sqrt(s2 / M_DIST - mu_S * mu_S);
+    for (int i = 0; i < M_DIST; i++) z_all[i] = (S_all[i] - mu_S) / sd_S;
     double zs[11];
     for (int k = 0; k < 11; k++) { strat[k].z = (strat[k].S - mu_S) / sd_S; zs[k] = strat[k].z; }
 
-    /* 3. Run 5 replicates/key tilted swap MCMC evaluating all 4 regimes simultaneously */
+    /* 3. Run in-sample tilted MCMC (11 keys, 5 replicates/key) */
     const int N_REP = 5;
     const double LAMBDA = 0.123;
     ChainStats4 agg[11];
@@ -531,57 +547,82 @@ int main(void) {
     const char *names[4] = {
         "Best-case (m = 00..00)",
         "Uniform random message",
-        "Real RS codeword m_opt",
+        "Legal RS codeword m_opt",
         "Worst-case tie envelope"
     };
-    double th[4][4], se_a0[4], se_c1[4], j_hat[4], j_lo[4], j_hi[4];
-
+    double th[4][4], M1[4], M16[4], J_hat[4];
     for (int rg = 0; rg < 4; rg++) {
         fit_quasilik4(agg, zs, 11, rg, th[rg]);
-        jackknife_regime(agg, zs, 11, rg, &se_a0[rg], &se_c1[rg]);
-
-        double beta = th[rg][2];
-        double mgf1 = 0.0, mgf16 = 0.0;
-        for (int i = 0; i < M_DIST; i++) {
-            double zi = (S_all[i] - mu_S) / sd_S;
-            mgf1 += exp(beta * zi); mgf16 += exp(16.0 * beta * zi);
-        }
-        mgf1 /= M_DIST; mgf16 /= M_DIST;
-        j_hat[rg] = log2(mgf16 / pow(mgf1, 16.0));
-
-        Rng brng; rng_seed(&brng, 0xB007574A00000001ULL + (uint64_t)rg);
-        const int NB = 2000;
-        double *jb = (double *)malloc((size_t)NB * sizeof(double));
-        for (int b = 0; b < NB; b++) {
-            double bb = beta + se_c1[rg] * rand_normal(&brng);
-            double bm1 = 0, bm16 = 0;
-            for (int i = 0; i < M_DIST; i++) {
-                int idx = (int)rand_bounded(&brng, M_DIST);
-                double zi = (S_all[idx] - mu_S) / sd_S;
-                bm1 += exp(bb * zi); bm16 += exp(16.0 * bb * zi);
-            }
-            bm1 /= M_DIST; bm16 /= M_DIST;
-            jb[b] = log2(bm16 / pow(bm1, 16.0));
-        }
-        qsort(jb, NB, sizeof(double), cmp_double);
-        j_lo[rg] = jb[50]; j_hi[rg] = jb[1949];
-        free(jb);
+        eval_mgf_all(z_all, M_DIST, th[rg][2], &M1[rg], &M16[rg]);
+        J_hat[rg] = log2(M16[rg] / pow(M1[rg], 16.0));
     }
 
-    double p_unif = exp(th[1][0]);
-    printf("ZERO-INCLUSIVE QUASI-LIKELIHOOD AT W = 6454 (11 stratified keys, 5 reps/key, LOO Jackknife SE):\n");
-    printf("%-24s | p(z=0,6454)  | ratio/unif | 16*dlog2(p) | c1 +/- SE_key     | J_hat [95%% CI] | Total shift\n", "Message Regime");
-    printf("-------------------------+--------------+------------+-------------+-------------------+----------------+------------\n");
+    /* Paired LOO Jackknife across the 11 distinct keys for c1, z=0 shift, and unified cross-key ratio */
+    double loo_c1[4][11], loo_z0_shift[4][11], loo_unified[4][11];
+    ChainStats4 sub[10]; double sub_z[10];
+    for (int leave = 0; leave < 11; leave++) {
+        int idx = 0;
+        for (int k = 0; k < 11; k++) {
+            if (k == leave) continue;
+            sub[idx] = agg[k]; sub_z[idx] = zs[k]; idx++;
+        }
+        double t_loo[4][4], m1_l[4], m16_l[4];
+        for (int rg = 0; rg < 4; rg++) {
+            fit_quasilik4(sub, sub_z, 10, rg, t_loo[rg]);
+            eval_mgf_all(z_all, M_DIST, t_loo[rg][2], &m1_l[rg], &m16_l[rg]);
+            loo_c1[rg][leave] = t_loo[rg][2];
+        }
+        for (int rg = 0; rg < 4; rg++) {
+            double s16 = 16.0 * (t_loo[rg][0] - t_loo[1][0]) / log(2.0);
+            loo_z0_shift[rg][leave] = s16;
+            loo_unified[rg][leave] = s16 + log2(m16_l[rg] / m16_l[1]);
+        }
+    }
+
+    printf("IN-SAMPLE ZERO-INCLUSIVE QUASI-LIKELIHOOD AT W = 6454 (11 distinct keys, 5 reps/key, paired LOO Jackknife SE):\n");
+    printf("%-24s | p(z=0,6454)  | c1 +/- SE_key       | z=0 16*dlog2(p) +/- SE | J_m     | Unified E[p_m^16]/E[p_u^16] +/- SE\n", "Message Regime");
+    printf("-------------------------+--------------+---------------------+------------------------+---------+-----------------------------------\n");
     for (int rg = 0; rg < 4; rg++) {
         double p0 = exp(th[rg][0]);
-        double ratio = p0 / p_unif;
-        double shift16 = 16.0 * log2(ratio);
-        double total_shift = shift16 + j_hat[rg];
-        printf("%-24s | %.6e |   %.4f   | %+7.4f bit | %.5f +/- %.5f | %+.4f [%+.2f,%+.2f] | %+7.4f bit\n",
-               names[rg], p0, ratio, shift16, th[rg][2], se_c1[rg],
-               j_hat[rg], j_lo[rg], j_hi[rg], total_shift);
+        double z0_shift = 16.0 * (th[rg][0] - th[1][0]) / log(2.0);
+        double unified = z0_shift + log2(M16[rg] / M16[1]);
+        printf("%-24s | %.6e | %.5f +/- %.5f | %+7.4f +/- %.4f bit | %+.4f | %+7.4f +/- %.4f bit\n",
+               names[rg], p0, th[rg][2], jackknife_se(loo_c1[rg], 11),
+               z0_shift, jackknife_se(loo_z0_shift[rg], 11), J_hat[rg],
+               unified, jackknife_se(loo_unified[rg], 11));
     }
-    printf("=======================================================================================================\n");
-    free(S_all);
+    double diff_opt_zero_unified = (16.0 * (th[2][0] - th[0][0]) / log(2.0)) + log2(M16[2] / M16[0]);
+    printf("  Unified cross-key 16th-power proxy gap (legal m_opt vs m=00..00): %+.4f bits\n", diff_opt_zero_unified);
+
+    /* 4. Independent 15-key Out-of-Sample (OOS) validation across all 4 regimes (separate PRNG seed) */
+    Rng oos_rng;
+    rng_seed(&oos_rng, 0xC0FFEE2026120699ULL);
+    const int N_OOS = 15;
+    KeySample oos_keys[15]; double oos_zs[15]; ChainStats4 oos_stats[15];
+    for (int k = 0; k < N_OOS; k++) {
+        sample_weight(&oos_rng, oos_keys[k].x, HQC_W, used);
+        sample_weight(&oos_rng, oos_keys[k].y, HQC_W, used);
+        sort_key(oos_keys[k].x, oos_keys[k].y);
+        oos_keys[k].S = compute_S_intra(oos_keys[k].x, oos_keys[k].y);
+        oos_keys[k].z = (oos_keys[k].S - mu_S) / sd_S;
+        oos_zs[k] = oos_keys[k].z;
+        Rng crng; rng_seed(&crng, 0xD000000000000000ULL + (uint64_t)k * 1000ULL);
+        run_tilted_chain4(&crng, oos_keys[k].x, oos_keys[k].y, cw_opt, LAMBDA, 6000, 3000, 300, &oos_stats[k]);
+    }
+    double oos_th[4][4], oos_M1[4], oos_M16[4];
+    for (int rg = 0; rg < 4; rg++) {
+        fit_quasilik4(oos_stats, oos_zs, N_OOS, rg, oos_th[rg]);
+        eval_mgf_all(z_all, M_DIST, oos_th[rg][2], &oos_M1[rg], &oos_M16[rg]);
+    }
+    printf("\nOUT-OF-SAMPLE VALIDATION (15 independent uniform random HQC-1 keys, separate PRNG seed):\n");
+    for (int rg = 0; rg < 4; rg++) {
+        double z0_oos = 16.0 * (oos_th[rg][0] - oos_th[1][0]) / log(2.0);
+        double uni_oos = z0_oos + log2(oos_M16[rg] / oos_M16[1]);
+        printf("  %-24s | OOS p(z=0)=%.6e | OOS z=0 shift=%+7.4f bit | OOS unified=%+7.4f bit | OOS c1=%.5f\n",
+               names[rg], exp(oos_th[rg][0]), z0_oos, uni_oos, oos_th[rg][2]);
+    }
+    printf("================================================================================================================\n");
+
+    free(S_all); free(z_all);
     return 0;
 }
