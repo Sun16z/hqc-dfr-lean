@@ -49,3 +49,8 @@ import HqcDfr.KeySpectrum
 #print axioms HqcDfr.bernoulli_rat_ineq
 #print axioms HqcDfr.jensen_pow_avg_le
 #print axioms HqcDfr.jensen_sq_exact_gap
+#print axioms HqcDfr.blockVar_linear_sIntra_decomp
+#print axioms HqcDfr.blockVar_mono_sIntra
+#print axioms HqcDfr.cantelli_finite_tail_le
+#print axioms HqcDfr.cantelli_bound_mono_var
+#print axioms HqcDfr.fixed_total_weight_crossBlock_cov_neg

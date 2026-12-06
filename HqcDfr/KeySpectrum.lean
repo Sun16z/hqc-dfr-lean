@@ -553,4 +553,227 @@ theorem jensen_sq_exact_gap {ι : Type*} (K : Finset ι) (hK : K.Nonempty) (p : 
   rw [hexpand, sub_div, mul_div_cancel_left₀ _ hcard_ne]
   ring
 
+-- ===========================================================================
+-- 6. Key-Conditioned Block-Weight Variance, Cantelli Tail & Cross-Block Conservation
+-- ===========================================================================
+
+private lemma two_mul_sum_Ico_sub (B : ℕ) :
+    2 * ∑ d ∈ Finset.Ico 1 B, ((B - d : ℕ) : ℚ) = (B : ℚ) * ((B : ℚ) - 1) := by
+  induction B with
+  | zero => simp
+  | succ B ih =>
+    cases B with
+    | zero => simp
+    | succ B' =>
+      have h1 : Finset.Ico 1 (B' + 2) = insert (B' + 1) (Finset.Ico 1 (B' + 1)) := by
+        ext d; simp only [Finset.mem_Ico, Finset.mem_insert]; omega
+      have hnotmem : B' + 1 ∉ Finset.Ico 1 (B' + 1) := by
+        simp only [Finset.mem_Ico]; omega
+      rw [h1, Finset.sum_insert hnotmem]
+      have hcast1 : ((B' + 1 + 1 - (B' + 1) : ℕ) : ℚ) = 1 := by norm_num
+      rw [hcast1]
+      have hrest :
+          ∑ d ∈ Finset.Ico 1 (B' + 1), ((B' + 1 + 1 - d : ℕ) : ℚ) =
+            (∑ d ∈ Finset.Ico 1 (B' + 1), ((B' + 1 - d : ℕ) : ℚ)) +
+            ∑ _d ∈ Finset.Ico 1 (B' + 1), (1 : ℚ) := by
+        rw [← Finset.sum_add_distrib]
+        refine Finset.sum_congr rfl fun d hd => ?_
+        have ⟨_, hd2⟩ := Finset.mem_Ico.mp hd
+        have hsub : B' + 1 + 1 - d = (B' + 1 - d) + 1 := by omega
+        rw [hsub]; push_cast; ring
+      rw [hrest, Finset.sum_const, Nat.card_Ico]
+      simp only [nsmul_eq_mul, mul_one]
+      have hsub1 : B' + 1 - 1 = B' := by omega
+      rw [hsub1]
+      push_cast at ih ⊢
+      linarith
+
+/-- **Key-Conditioned First-Order Block-Weight Variance Theorem**:
+Whenever stationary intra-block lag covariances satisfy the first-order affine key-spectrum law
+`f d = γ₀ + β * (A_x(d) + A_y(d))` for `1 ≤ d < B`, the exact `B`-bit block-weight variance
+decomposes cleanly into a key-independent baseline plus `2 * β * S_intra(x, y)`. -/
+theorem blockVar_linear_sIntra_decomp (n B : ℕ) (x y : Finset ℕ) (f : ℕ → ℚ) (γ₀ β : ℚ)
+    (hf : ∀ d ∈ Finset.Ico 1 B,
+      f d = γ₀ + β * ((cyclicAutocorr n x d + cyclicAutocorr n y d : ℕ) : ℚ)) :
+    ∑ i ∈ Finset.range B, ∑ j ∈ Finset.range B, f (natDist i j) =
+      (B : ℚ) * f 0 + (B : ℚ) * ((B : ℚ) - 1) * γ₀ + 2 * β * (sIntra n B x y : ℚ) := by
+  rw [block_variance_triangular_sum]
+  have hsum :
+      ∑ d ∈ Finset.Ico 1 B, ((B - d : ℕ) : ℚ) * f d =
+        (∑ d ∈ Finset.Ico 1 B, ((B - d : ℕ) : ℚ)) * γ₀ +
+        β * (sIntra n B x y : ℚ) := by
+    have hterm : ∀ d ∈ Finset.Ico 1 B,
+        ((B - d : ℕ) : ℚ) * f d =
+          ((B - d : ℕ) : ℚ) * γ₀ +
+          β * (((B - d) * (cyclicAutocorr n x d + cyclicAutocorr n y d) : ℕ) : ℚ) := by
+      intro d hd
+      rw [hf d hd]
+      push_cast
+      ring
+    rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, ← Finset.sum_mul, ← Finset.mul_sum]
+    unfold sIntra
+    push_cast
+    rfl
+  rw [hsum]
+  have htri := two_mul_sum_Ico_sub B
+  nlinarith
+
+/-- **Key-Conditioned Weak-Key Variance Monotonicity**:
+Under `0 ≤ β`, any key pair `(x₁, y₁)` with `S_intra(x₁, y₁) ≤ S_intra(x₂, y₂)` has
+no larger first-order block-weight variance than `(x₂, y₂)`. -/
+theorem blockVar_mono_sIntra (n B : ℕ) (x₁ y₁ x₂ y₂ : Finset ℕ)
+    (f₁ f₂ : ℕ → ℚ) (γ₀ β : ℚ) (hβ : 0 ≤ β) (hf0 : f₁ 0 = f₂ 0)
+    (hf1 : ∀ d ∈ Finset.Ico 1 B,
+      f₁ d = γ₀ + β * ((cyclicAutocorr n x₁ d + cyclicAutocorr n y₁ d : ℕ) : ℚ))
+    (hf2 : ∀ d ∈ Finset.Ico 1 B,
+      f₂ d = γ₀ + β * ((cyclicAutocorr n x₂ d + cyclicAutocorr n y₂ d : ℕ) : ℚ))
+    (hs : sIntra n B x₁ y₁ ≤ sIntra n B x₂ y₂) :
+    ∑ i ∈ Finset.range B, ∑ j ∈ Finset.range B, f₁ (natDist i j) ≤
+      ∑ i ∈ Finset.range B, ∑ j ∈ Finset.range B, f₂ (natDist i j) := by
+  rw [blockVar_linear_sIntra_decomp n B x₁ y₁ f₁ γ₀ β hf1,
+      blockVar_linear_sIntra_decomp n B x₂ y₂ f₂ γ₀ β hf2, hf0]
+  have hsq : (sIntra n B x₁ y₁ : ℚ) ≤ (sIntra n B x₂ y₂ : ℚ) := Nat.cast_le.mpr hs
+  nlinarith
+
+/-- **Finite-Sample One-Sided Cantelli Inequality over `ℚ`**:
+For any nonempty finite sample space `Ω`, any statistic `X : Ω → ℚ` with mean `μ` and
+variance `V = avg((X - μ)^2)`, and any positive margin `δ > 0`,
+`Pr[X - μ ≥ δ] ≤ V / (V + δ^2)`. -/
+theorem cantelli_finite_tail_le {ι : Type*} [DecidableEq ι] (Ω : Finset ι) (hΩ : Ω.Nonempty)
+    (X : ι → ℚ) (δ : ℚ) (hδ : 0 < δ) :
+    let μ : ℚ := (∑ ω ∈ Ω, X ω) / (Ω.card : ℚ)
+    let V : ℚ := (∑ ω ∈ Ω, (X ω - μ) ^ 2) / (Ω.card : ℚ)
+    ((Ω.filter (fun ω => δ ≤ X ω - μ)).card : ℚ) / (Ω.card : ℚ) ≤ V / (V + δ ^ 2) := by
+  intro μ V
+  have hcard_pos : (0 : ℚ) < (Ω.card : ℚ) := Nat.cast_pos.mpr (Finset.card_pos.mpr hΩ)
+  have hcard_ne : (Ω.card : ℚ) ≠ 0 := ne_of_gt hcard_pos
+  have hV_nonneg : 0 ≤ V :=
+    div_nonneg (Finset.sum_nonneg fun ω _ => sq_nonneg _) (le_of_lt hcard_pos)
+  have hden_pos : 0 < V + δ ^ 2 := by nlinarith
+  set t : ℚ := V / δ
+  have ht_nonneg : 0 ≤ t := div_nonneg hV_nonneg (le_of_lt hδ)
+  have hdt_pos : 0 < δ + t := by linarith
+  have hsum_zero : ∑ ω ∈ Ω, (X ω - μ) = 0 := by
+    rw [Finset.sum_sub_distrib, Finset.sum_const, nsmul_eq_mul]
+    dsimp [μ]
+    rw [mul_div_cancel₀ _ hcard_ne]
+    ring
+  have hsum_shift : ∑ ω ∈ Ω, (X ω - μ + t) ^ 2 = (Ω.card : ℚ) * (V + t ^ 2) := by
+    have hterm : ∀ ω ∈ Ω, (X ω - μ + t) ^ 2 = (X ω - μ) ^ 2 + 2 * t * (X ω - μ) + t ^ 2 :=
+      fun ω _ => by ring
+    rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, Finset.sum_add_distrib,
+        ← Finset.mul_sum, hsum_zero, mul_zero, add_zero, Finset.sum_const, nsmul_eq_mul]
+    have hV_eq : ∑ ω ∈ Ω, (X ω - μ) ^ 2 = (Ω.card : ℚ) * V := by
+      dsimp [V]
+      exact (mul_div_cancel₀ _ hcard_ne).symm
+    rw [hV_eq]
+    ring
+  set A := Ω.filter (fun ω => δ ≤ X ω - μ)
+  have hsub : A ⊆ Ω := Finset.filter_subset _ Ω
+  have hA_le : (A.card : ℚ) * (δ + t) ^ 2 ≤ ∑ ω ∈ Ω, (X ω - μ + t) ^ 2 := by
+    have h1 : (A.card : ℚ) * (δ + t) ^ 2 = ∑ _ω ∈ A, (δ + t) ^ 2 := by
+      rw [Finset.sum_const, nsmul_eq_mul]
+    have h2 : ∑ _ω ∈ A, (δ + t) ^ 2 ≤ ∑ ω ∈ A, (X ω - μ + t) ^ 2 := by
+      refine Finset.sum_le_sum fun ω hω => ?_
+      have hge : δ ≤ X ω - μ := (Finset.mem_filter.mp hω).2
+      nlinarith
+    have h3 : ∑ ω ∈ A, (X ω - μ + t) ^ 2 ≤ ∑ ω ∈ Ω, (X ω - μ + t) ^ 2 :=
+      Finset.sum_le_sum_of_subset_of_nonneg hsub fun ω _ _ => sq_nonneg _
+    linarith
+  rw [hsum_shift] at hA_le
+  have hfrac : (V + t ^ 2) / (δ + t) ^ 2 = V / (V + δ ^ 2) := by
+    dsimp [t]
+    have hδ_ne : δ ≠ 0 := ne_of_gt hδ
+    have hdt_ne : δ + V / δ ≠ 0 := ne_of_gt hdt_pos
+    have hden_ne : V + δ ^ 2 ≠ 0 := ne_of_gt hden_pos
+    field_simp [hδ_ne, hdt_ne, hden_ne]
+    ring
+  rw [← hfrac]
+  rw [div_le_div_iff₀ hcard_pos (pow_pos hdt_pos 2)]
+  nlinarith
+
+/-- **Key-Conditioned Cantelli Monotonicity**:
+For any positive tail margin `δ > 0`, the Cantelli tail upper bound `V / (V + δ^2)` is
+monotone non-decreasing in the key-conditioned block-weight variance `V`. -/
+theorem cantelli_bound_mono_var {V₁ V₂ δ : ℚ} (hδ : 0 < δ) (hV1 : 0 ≤ V₁) (hle : V₁ ≤ V₂) :
+    V₁ / (V₁ + δ ^ 2) ≤ V₂ / (V₂ + δ ^ 2) := by
+  have hd1 : 0 < V₁ + δ ^ 2 := by nlinarith
+  have hd2 : 0 < V₂ + δ ^ 2 := by nlinarith
+  rw [div_le_div_iff₀ hd1 hd2]
+  nlinarith
+
+/-- **Negative Cross-Block Covariance Conservation Theorem**:
+Conditioned on any fixed total truncated error weight `W_tot` (so `∑_{b < n₁} Wb b ω = W_tot`
+for every `ω ∈ Ω`), the sum of all off-diagonal pairwise cross-block weight covariances equals
+the exact negative of the sum of intra-block weight variances (and is therefore `≤ 0`).
+Hence higher intra-block clustering `S_intra` at fixed `W` necessarily forces strictly more
+negative average cross-block weight covariance, algebraically explaining sub-binomial `Q_2`
+ratios at fixed `W`. -/
+theorem fixed_total_weight_crossBlock_cov_neg {ι : Type*} (Ω : Finset ι) (hΩ : Ω.Nonempty)
+    (n₁ : ℕ) (Wb : ℕ → ι → ℚ) (W_tot : ℚ)
+    (hsum : ∀ ω ∈ Ω, ∑ b ∈ Finset.range n₁, Wb b ω = W_tot) :
+    let μ : ℕ → ℚ := fun b => (∑ ω ∈ Ω, Wb b ω) / (Ω.card : ℚ)
+    let cov : ℕ → ℕ → ℚ := fun b₁ b₂ =>
+      (∑ ω ∈ Ω, (Wb b₁ ω - μ b₁) * (Wb b₂ ω - μ b₂)) / (Ω.card : ℚ)
+    (∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ (Finset.range n₁).erase b₁, cov b₁ b₂ =
+      -(∑ b ∈ Finset.range n₁, cov b b)) ∧
+    (∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ (Finset.range n₁).erase b₁, cov b₁ b₂ ≤ 0) := by
+  intro μ cov
+  have hcard_pos : (0 : ℚ) < (Ω.card : ℚ) := Nat.cast_pos.mpr (Finset.card_pos.mpr hΩ)
+  have hcard_ne : (Ω.card : ℚ) ≠ 0 := ne_of_gt hcard_pos
+  have hsum_μ : ∑ b ∈ Finset.range n₁, μ b = W_tot := by
+    dsimp [μ]
+    rw [← sum_div_rat, Finset.sum_comm]
+    have h1 : ∑ ω ∈ Ω, ∑ b ∈ Finset.range n₁, Wb b ω = (Ω.card : ℚ) * W_tot := by
+      rw [Finset.sum_congr rfl hsum, Finset.sum_const, nsmul_eq_mul]
+    rw [h1, mul_div_cancel_left₀ _ hcard_ne]
+  have htot_zero : ∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ Finset.range n₁, cov b₁ b₂ = 0 := by
+    have h1 :
+        ∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ Finset.range n₁, cov b₁ b₂ =
+          (∑ ω ∈ Ω, (∑ b₁ ∈ Finset.range n₁, (Wb b₁ ω - μ b₁)) *
+                    (∑ b₂ ∈ Finset.range n₁, (Wb b₂ ω - μ b₂))) / (Ω.card : ℚ) := by
+      dsimp [cov]
+      simp_rw [← sum_div_rat]
+      congr 1
+      calc
+        ∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ Finset.range n₁,
+            ∑ ω ∈ Ω, (Wb b₁ ω - μ b₁) * (Wb b₂ ω - μ b₂)
+          = ∑ b₁ ∈ Finset.range n₁, ∑ ω ∈ Ω, ∑ b₂ ∈ Finset.range n₁,
+            (Wb b₁ ω - μ b₁) * (Wb b₂ ω - μ b₂) := by
+              refine Finset.sum_congr rfl fun b₁ _ => Finset.sum_comm
+        _ = ∑ ω ∈ Ω, ∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ Finset.range n₁,
+            (Wb b₁ ω - μ b₁) * (Wb b₂ ω - μ b₂) := Finset.sum_comm
+        _ = ∑ ω ∈ Ω, (∑ b₁ ∈ Finset.range n₁, (Wb b₁ ω - μ b₁)) *
+                     (∑ b₂ ∈ Finset.range n₁, (Wb b₂ ω - μ b₂)) := by
+              refine Finset.sum_congr rfl fun ω _ => ?_
+              rw [Finset.sum_mul]
+              refine Finset.sum_congr rfl fun b₁ _ => ?_
+              rw [Finset.mul_sum]
+    rw [h1]
+    have hzero_ω : ∀ ω ∈ Ω, ∑ b ∈ Finset.range n₁, (Wb b ω - μ b) = 0 := by
+      intro ω hω
+      rw [Finset.sum_sub_distrib, hsum ω hω, hsum_μ, sub_self]
+    have hnum : ∑ ω ∈ Ω, (∑ b₁ ∈ Finset.range n₁, (Wb b₁ ω - μ b₁)) *
+                          (∑ b₂ ∈ Finset.range n₁, (Wb b₂ ω - μ b₂)) = 0 := by
+      refine Finset.sum_eq_zero fun ω hω => ?_
+      rw [hzero_ω ω hω, zero_mul]
+    rw [hnum, zero_div]
+  have hsplit :
+      ∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ Finset.range n₁, cov b₁ b₂ =
+        (∑ b₁ ∈ Finset.range n₁, cov b₁ b₁) +
+        (∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ (Finset.range n₁).erase b₁, cov b₁ b₂) := by
+    rw [← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun b₁ hb₁ => ?_
+    exact (Finset.add_sum_erase (Finset.range n₁) (fun b₂ => cov b₁ b₂) hb₁).symm
+  have heq :
+      ∑ b₁ ∈ Finset.range n₁, ∑ b₂ ∈ (Finset.range n₁).erase b₁, cov b₁ b₂ =
+        -(∑ b ∈ Finset.range n₁, cov b b) := by
+    linarith
+  have hdiag_nonneg : 0 ≤ ∑ b ∈ Finset.range n₁, cov b b := by
+    refine Finset.sum_nonneg fun b _ => ?_
+    dsimp [cov]
+    refine div_nonneg (Finset.sum_nonneg fun ω _ => ?_) (le_of_lt hcard_pos)
+    nlinarith
+  exact ⟨heq, by linarith⟩
+
 end HqcDfr
