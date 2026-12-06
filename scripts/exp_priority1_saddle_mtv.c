@@ -1,8 +1,8 @@
 /*
  * Priority 1 Experiment (per Reviewer #2 Red-Team Audit):
- *  Part A: Exact Model 2 Saddlepoint W* = argmax_W { log pi_M2(W) + log F_MDS(W) }
- *          for HQC-1, HQC-3, and HQC-5, plus exact E[W], SD(W), and z* = (W* - E[W])/SD(W).
- *  Part B: Exact MTV (Mesnard-Tillich-Vasseur, ePrint 2025/2218) Orthogonality Test on HQC-1:
+ *  Part A: Numerically Identified Model 2 MDS Upper-Bound Maximizer W* = argmax_W { log pi_M2(W) + log F_MDS(W) }
+ *          for HQC-1, HQC-3, and HQC-5, plus E[W], SD(W), and z* = (W* - E[W])/SD(W).
+ *  Part B: Empirical Correlation Analysis vs MTV (Mesnard-Tillich-Vasseur, ePrint 2025/2218) on HQC-1:
  *          Computes exact hypergeometric parity covariance gamma_{x,y}(d) for ALL d in 1..n-1:
  *            V_MTV(x,y)   = Var(W_global | x,y) = n*gamma(0) + n * sum_{d=1}^{n-1} gamma(d)
  *            V_intra(x,y) = Var(W_B | x,y)      = B*gamma(0) + 2 * sum_{d=1}^{B-1} (B-d)*gamma(d)
@@ -478,16 +478,16 @@ static void run_mtv_orthogonality(void) {
     sd_int = sqrt(sd_int / (N_KEYS - 1));
 
     printf("\n==========================================================================================\n");
-    printf("Part B: Exact MTV (ePrint 2025/2218) Orthogonality Test (HQC-1, 200 uniform keys, 36.8M blks)\n");
+    printf("Part B: Empirical Correlation Analysis vs MTV (ePrint 2025/2218) (HQC-1, 200 keys, 36.8M blks)\n");
     printf("==========================================================================================\n");
-    printf("Exact V_MTV   = Var(W_global | x,y): mean = %.2f, std = %.4f (SD(W_global) = %.2f)\n",
+    printf("V_MTV   = Var(W_global | x,y): mean = %.2f, std = %.4f (SD(W_global) = %.2f)\n",
            m_mtv, sd_mtv, sqrt(m_mtv));
-    printf("Exact V_intra = Var(W_B      | x,y): mean = %.4f, std = %.4f\n", m_int, sd_int);
-    printf("Correlation Corr(V_MTV, V_intra) = %+.4f  (R^2 = %.4f -> NEAR-ORTHOGONAL!)\n\n",
+    printf("V_intra = Var(W_B      | x,y): mean = %.4f, std = %.4f\n", m_int, sd_int);
+    printf("Sample correlation Corr(V_MTV, V_intra) = %+.4f  (R^2 = %.4f)\n\n",
            r_mtv_intra, r_mtv_intra * r_mtv_intra);
     printf("Predicting Uniform-Message Per-Key Inner-Block DFR:\n");
     printf("  Model 1: V_MTV alone (MTV 2025/2218):   r = %+.4f, R^2 = %.4f\n", r_mtv_dfr, r_mtv_dfr * r_mtv_dfr);
-    printf("  Model 2: V_intra alone (exact block):   r = %+.4f, R^2 = %.4f\n", r_int_dfr, r_int_dfr * r_int_dfr);
+    printf("  Model 2: V_intra alone (local block):   r = %+.4f, R^2 = %.4f\n", r_int_dfr, r_int_dfr * r_int_dfr);
     printf("  Model 2b: S_intra alone (linear proxy): r = %+.4f, R^2 = %.4f\n", r_lin_dfr, r_lin_dfr * r_lin_dfr);
     printf("  Model 3: V_MTV + V_intra jointly:       R^2 = %.4f  (incremental Delta R^2 = %+.4f)\n",
            r2_joint, r2_joint - r_mtv_dfr * r_mtv_dfr);
@@ -497,7 +497,7 @@ static void run_mtv_orthogonality(void) {
 
 int main(void) {
     printf("==========================================================================================\n");
-    printf("Part A: Exact Model 2 DFR Saddlepoint W* = argmax_W { log pi_M2(W) + log F_MDS(W) }\n");
+    printf("Part A: Numerically Identified Model 2 MDS Upper-Bound Maximizer W*\n");
     printf("==========================================================================================\n");
     find_saddlepoint("HQC-1", 17669, 46, 16, 384, 192, 67,  76,  76,  0.3449351135);
     find_saddlepoint("HQC-3", 35851, 56, 17, 640, 320, 101, 114, 114, 0.3635655854);

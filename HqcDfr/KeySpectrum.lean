@@ -12,23 +12,23 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Positivity
 
 /-!
-# HQC Key-Level Spectral Invariant `S_intra` & Jensen DFR Inflation
+# HQC Key-Level Spectral Invariant `S_intra`, Global Sum Invariance & Walsh Non-Vanishing
 
-Pure-kernel Lean 4 formalization of the algebraic and probabilistic foundations
-behind key-dependent DFR overdispersion in HQC:
+Pure-kernel Lean 4 formalization of the auxiliary algebraic and finite-sample lemmas
+underlying local key-spectrum analysis in HQC:
 1. **Triangular-Kernel Block Variance Decomposition (`block_variance_triangular_sum`)**:
-   Proves algebraically that for any block length `B` and stationary lag-covariance `f : ℕ → ℚ`,
    `∑_{i < B} ∑_{j < B} f(|i - j|) = B * f(0) + 2 * ∑_{d=1}^{B-1} (B - d) * f(d)`.
-   This explains why the exact triangular kernel `(B - d)` governs `Var(W_b | x, y)`.
-2. **Symmetric-Difference Parity Weight Identity (`symmDiff_card_add_two_inter`)**:
-   For any equal-weight sets `A, B` of size `w`, `|A \ B| + |B \ A| + 2 |A ∩ B| = 2w`,
-   so the cyclic parity-difference support size is `2w - 2 c_x(d)`.
-3. **Monotonicity of Pair Bias in Cyclic Autocorrelation (`pairBias_mono_autocorr`)**:
-   For any damping factor `0 < γ ≤ 1`, `γ^(4w - 2(c_x + c_y))` is monotonically nondecreasing
-   in the combined cyclic autocorrelation `c_x(d) + c_y(d)`.
-4. **Key-Level Jensen DFR Inflation (`jensen_pow_avg_le`, `jensen_sq_exact_gap`)**:
-   For any finite non-empty key space `K` and nonnegative per-key inner error rates `p : ι → ℚ`,
-   `(avg_K p)^r ≤ avg_K (p^r)` for every outer threshold `r : ℕ`, with exact variance gap at `r = 2`.
+2. **Global Cyclic Autocorrelation Sum Invariance (`cyclic_autocorr_sum_fixed_weight`)**:
+   For any `n > 0` and any `x ⊆ [0, n)`, `∑_{d=1}^{n-1} A_x(d) = |x| * (|x| - 1)`,
+   proving that the linear first-order term of global syndrome-weight variance is
+   strictly constant across all fixed-weight keys (unlike the truncated local kernel `S_intra`).
+3. **Symmetric-Difference Parity Weight & Zero-Collision Equivalence**:
+   `symmDiff_card_add_two_inter`, `pairBias_mono_autocorr`, `sIntra_eq_zero_iff_no_intra_collision`.
+4. **Odd-Repetition Walsh Spectrum Non-Vanishing (`odd_rep_walsh_nonzero`, `odd_rep_walsh_nonzero_of_h0_zero`)**:
+   For any odd repetition count `r` (such as `r = 3` in HQC-1 and `r = 5` in HQC-3/HQC-5)
+   and any integer coordinate-sum vector `u : Fin 128 → ℤ`, the centered 7-stage Walsh-Hadamard
+   transform `WHT(2u - r)` can never be identically zero, so `h[0] = 0 → ∃ j ≠ 0, h[j] ≠ 0`.
+5. **Finite-Sample Key-Level Jensen Inequalities (`bernoulli_rat_ineq`, `jensen_pow_avg_le`, `jensen_sq_exact_gap`)**.
 -/
 
 namespace HqcDfr
@@ -150,8 +150,8 @@ private lemma rat_pow_anti_of_le_one {γ : ℚ} (h0 : 0 ≤ γ) (h1 : γ ≤ 1) 
   rw [pow_add]
   nlinarith [pow_nonneg h0 a, rat_pow_le_one h0 h1 k]
 
-/-- For any damping factor `0 < γ ≤ 1`, larger combined cyclic autocorrelation `cx + cy`
-yields a larger pair-correlation bias `γ^(4w - 2(cx + cy))`. -/
+/-- Power-model pair-bias monotonicity: for `0 < γ ≤ 1`, larger `cx + cy` yields
+a larger `γ^(4w - 2(cx + cy))`. -/
 theorem pairBias_mono_autocorr {γ : ℚ} (hγ0 : 0 < γ) (hγ1 : γ ≤ 1)
     {w cx1 cy1 cx2 cy2 : ℕ} (hle : cx1 + cy1 ≤ cx2 + cy2) :
     γ ^ (4 * w - 2 * (cx1 + cy1)) ≤ γ ^ (4 * w - 2 * (cx2 + cy2)) := by
@@ -159,7 +159,7 @@ theorem pairBias_mono_autocorr {γ : ℚ} (hγ0 : 0 < γ) (hγ1 : γ ≤ 1)
   exact rat_pow_anti_of_le_one (le_of_lt hγ0) hγ1 hexp
 
 -- ===========================================================================
--- 3. Intra-Block Autocorrelation Invariant S_intra(x, y)
+-- 3. Intra-Block Invariant S_intra & Global Autocorrelation Sum Invariance
 -- ===========================================================================
 
 /-- Cyclic autocorrelation of a support set `s ⊆ [0, n)` at lag `d`. -/
@@ -171,25 +171,235 @@ def cyclicAutocorr (n : ℕ) (s : Finset ℕ) (d : ℕ) : ℕ :=
 def sIntra (n B : ℕ) (x y : Finset ℕ) : ℕ :=
   ∑ d ∈ Finset.Ico 1 B, (B - d) * (cyclicAutocorr n x d + cyclicAutocorr n y d)
 
-/-- If neither `x` nor `y` has any cyclic lag collision `< B`, then `S_intra(x, y) = 0`. -/
+/-- **Global Cyclic Autocorrelation Sum Invariance**:
+For any `n > 0` and any support set `x ⊆ [0, n)`, the sum of cyclic autocorrelations
+over all nonzero lags `1 ≤ d < n` equals `|x| * (|x| - 1)` identically.
+Hence the first-order linear autocorrelation sum in global syndrome variance is
+strictly constant across all fixed-weight secret keys. -/
+theorem cyclic_autocorr_sum_fixed_weight (n : ℕ) (x : Finset ℕ)
+    (hx : ∀ u ∈ x, u < n) :
+    ∑ d ∈ Finset.Ico 1 n, cyclicAutocorr n x d = x.card * (x.card - 1) := by
+  have hrewrite :
+      ∑ d ∈ Finset.Ico 1 n, cyclicAutocorr n x d =
+        ∑ d ∈ Finset.Ico 1 n, ∑ u ∈ x, (if (u + d) % n ∈ x then 1 else 0) := by
+    refine Finset.sum_congr rfl fun d _ => ?_
+    unfold cyclicAutocorr
+    rw [Finset.card_filter]
+  rw [hrewrite, Finset.sum_comm]
+  have hinner : ∀ u ∈ x,
+      (∑ d ∈ Finset.Ico 1 n, if (u + d) % n ∈ x then 1 else 0) = x.card - 1 := by
+    intro u hu
+    have hun : u < n := hx u hu
+    rw [← Finset.card_filter]
+    have hcard : ((Finset.Ico 1 n).filter (fun d => (u + d) % n ∈ x)).card = (x.erase u).card := by
+      refine Finset.card_bij (fun d _ => (u + d) % n) ?_ ?_ ?_
+      · intro d hd
+        rcases Finset.mem_filter.mp hd with ⟨hdIco, hdMem⟩
+        have ⟨hd1, hdn⟩ := Finset.mem_Ico.mp hdIco
+        refine Finset.mem_erase.mpr ⟨?_, hdMem⟩
+        by_cases hlt : u + d < n
+        · rw [Nat.mod_eq_of_lt hlt]; omega
+        · have hsub : u + d = (u + d - n) + n := by omega
+          rw [hsub, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]; omega
+      · intro d1 hd1 d2 hd2 heq
+        have ⟨h1a, h1b⟩ := Finset.mem_Ico.mp (Finset.mem_filter.mp hd1).1
+        have ⟨h2a, h2b⟩ := Finset.mem_Ico.mp (Finset.mem_filter.mp hd2).1
+        by_cases hlt1 : u + d1 < n <;> by_cases hlt2 : u + d2 < n
+        · rw [Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2] at heq; omega
+        · have hs2 : u + d2 = (u + d2 - n) + n := by omega
+          rw [Nat.mod_eq_of_lt hlt1, hs2, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)] at heq; omega
+        · have hs1 : u + d1 = (u + d1 - n) + n := by omega
+          rw [hs1, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hlt2] at heq; omega
+        · have hs1 : u + d1 = (u + d1 - n) + n := by omega
+          have hs2 : u + d2 = (u + d2 - n) + n := by omega
+          rw [hs1, hs2, Nat.add_mod_right, Nat.add_mod_right,
+              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at heq; omega
+      · intro v hv
+        rcases Finset.mem_erase.mp hv with ⟨hne, hvx⟩
+        have hvn : v < n := hx v hvx
+        by_cases hvu : u < v
+        · refine ⟨v - u, Finset.mem_filter.mpr ⟨Finset.mem_Ico.mpr ⟨by omega, by omega⟩, ?_⟩, ?_⟩
+          · have hadd : u + (v - u) = v := by omega
+            rw [hadd, Nat.mod_eq_of_lt hvn]; exact hvx
+          · have hadd : u + (v - u) = v := by omega
+            rw [hadd, Nat.mod_eq_of_lt hvn]
+        · refine ⟨v + n - u, Finset.mem_filter.mpr ⟨Finset.mem_Ico.mpr ⟨by omega, by omega⟩, ?_⟩, ?_⟩
+          · have hadd : u + (v + n - u) = v + n := by omega
+            rw [hadd, Nat.add_mod_right, Nat.mod_eq_of_lt hvn]; exact hvx
+          · have hadd : u + (v + n - u) = v + n := by omega
+            rw [hadd, Nat.add_mod_right, Nat.mod_eq_of_lt hvn]
+    rw [hcard, Finset.card_erase_of_mem hu]
+  rw [Finset.sum_congr rfl hinner, Finset.sum_const]; simp
+
+/-- Exact biconditional characterization: `S_intra(x, y) = 0` iff neither `x` nor `y`
+has any cyclic lag collision `< B`. -/
+theorem sIntra_eq_zero_iff_no_intra_collision (n B : ℕ) (x y : Finset ℕ) :
+    sIntra n B x y = 0 ↔
+      (∀ d ∈ Finset.Ico 1 B, ∀ u ∈ x, (u + d) % n ∉ x) ∧
+      (∀ d ∈ Finset.Ico 1 B, ∀ u ∈ y, (u + d) % n ∉ y) := by
+  unfold sIntra
+  rw [Finset.sum_eq_zero_iff]
+  constructor
+  · intro h
+    constructor
+    · intro d hd u hu
+      have hterm := h d hd
+      have hpos : B - d ≠ 0 := by
+        have ⟨_, hdB⟩ := Finset.mem_Ico.mp hd; omega
+      have hadd : cyclicAutocorr n x d + cyclicAutocorr n y d = 0 :=
+        (Nat.mul_eq_zero.mp hterm).resolve_left hpos
+      have hcx : cyclicAutocorr n x d = 0 := by omega
+      unfold cyclicAutocorr at hcx
+      rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff] at hcx
+      exact hcx hu
+    · intro d hd u hu
+      have hterm := h d hd
+      have hpos : B - d ≠ 0 := by
+        have ⟨_, hdB⟩ := Finset.mem_Ico.mp hd; omega
+      have hadd : cyclicAutocorr n x d + cyclicAutocorr n y d = 0 :=
+        (Nat.mul_eq_zero.mp hterm).resolve_left hpos
+      have hcy : cyclicAutocorr n y d = 0 := by omega
+      unfold cyclicAutocorr at hcy
+      rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff] at hcy
+      exact hcy hu
+  · rintro ⟨hx, hy⟩ d hd
+    have hcx : cyclicAutocorr n x d = 0 := by
+      unfold cyclicAutocorr
+      rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
+      exact fun u hu => hx d hd u hu
+    have hcy : cyclicAutocorr n y d = 0 := by
+      unfold cyclicAutocorr
+      rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
+      exact fun u hu => hy d hd u hu
+    rw [hcx, hcy]; simp
+
+/-- Retained sufficient-direction alias for backward compatibility. -/
 theorem sIntra_eq_zero_of_no_intra_collision (n B : ℕ) (x y : Finset ℕ)
     (hx : ∀ d ∈ Finset.Ico 1 B, ∀ u ∈ x, (u + d) % n ∉ x)
     (hy : ∀ d ∈ Finset.Ico 1 B, ∀ u ∈ y, (u + d) % n ∉ y) :
-    sIntra n B x y = 0 := by
-  unfold sIntra
-  refine Finset.sum_eq_zero fun d hd => ?_
-  have hcx : cyclicAutocorr n x d = 0 := by
-    unfold cyclicAutocorr
-    rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
-    exact fun u hu => hx d hd u hu
-  have hcy : cyclicAutocorr n y d = 0 := by
-    unfold cyclicAutocorr
-    rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
-    exact fun u hu => hy d hd u hu
-  rw [hcx, hcy]; simp
+    sIntra n B x y = 0 :=
+  (sIntra_eq_zero_iff_no_intra_collision n B x y).mpr ⟨hx, hy⟩
 
 -- ===========================================================================
--- 4. Exact Finite-Sample Key-Level Jensen Inequality for Outer DFR
+-- 4. Odd-Repetition dRM Walsh Spectrum Non-Vanishing (HQC-1/3/5)
+-- ===========================================================================
+
+/-- Recursive sign `(-1)^{<i, j>}` of the `k`-variable Walsh-Hadamard matrix on `[0, 2^k)`. -/
+def walshSign : ℕ → ℕ → ℕ → ℤ
+  | 0, _, _ => 1
+  | k + 1, i, j => (if i % 2 = 1 ∧ j % 2 = 1 then -1 else 1) * walshSign k (i / 2) (j / 2)
+
+/-- `k`-stage Walsh-Hadamard transform on `ℕ → ℤ` over `Finset.range (2^k)`. -/
+def whtInt (k : ℕ) (v : ℕ → ℤ) (j : ℕ) : ℤ :=
+  ∑ i ∈ Finset.range (2 ^ k), walshSign k i j * v i
+
+private lemma sum_range_two_mul (m : ℕ) (g : ℕ → ℤ) :
+    ∑ j ∈ Finset.range (2 * m), g j = ∑ q ∈ Finset.range m, (g (2 * q) + g (2 * q + 1)) := by
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    have h2 : 2 * (m + 1) = (2 * m + 1) + 1 := by omega
+    rw [h2, Finset.sum_range_succ, Finset.sum_range_succ, ih, Finset.sum_range_succ]
+    ring
+
+private lemma sum_walshSign_range (k i : ℕ) :
+    (∑ j ∈ Finset.range (2 ^ k), walshSign k i j) = if i % 2 ^ k = 0 then (2 ^ k : ℤ) else 0 := by
+  induction k generalizing i with
+  | zero => simp [walshSign, Nat.mod_one]
+  | succ k ih =>
+    have hpow : 2 ^ (k + 1) = 2 * 2 ^ k := by ring
+    rw [hpow, sum_range_two_mul]
+    have hpair : ∀ q ∈ Finset.range (2 ^ k),
+        walshSign (k + 1) i (2 * q) + walshSign (k + 1) i (2 * q + 1) =
+          (if i % 2 = 1 then 0 else 2) * walshSign k (i / 2) q := by
+      intro q _
+      have heven : (2 * q) % 2 = 0 := by omega
+      have hodd  : (2 * q + 1) % 2 = 1 := by omega
+      have hdiv0 : (2 * q) / 2 = q := by omega
+      have hdiv1 : (2 * q + 1) / 2 = q := by omega
+      change (if i % 2 = 1 ∧ (2 * q) % 2 = 1 then (-1 : ℤ) else 1) * walshSign k (i / 2) ((2 * q) / 2) +
+             (if i % 2 = 1 ∧ (2 * q + 1) % 2 = 1 then (-1 : ℤ) else 1) * walshSign k (i / 2) ((2 * q + 1) / 2) = _
+      rw [heven, hodd, hdiv0, hdiv1]
+      by_cases hi : i % 2 = 1 <;> simp [hi] <;> ring
+    rw [Finset.sum_congr rfl hpair, ← Finset.mul_sum, ih (i / 2)]
+    by_cases hi : i % 2 = 1
+    · have hmod : i % (2 * 2 ^ k) ≠ 0 := by
+        intro h0
+        have h2d : 2 ∣ i := dvd_trans (dvd_mul_right 2 (2 ^ k)) (Nat.dvd_of_mod_eq_zero h0)
+        omega
+      simp [hi, hmod]
+    · have hmod_iff : i % (2 * 2 ^ k) = 0 ↔ (i / 2) % 2 ^ k = 0 := by
+        have hi0 : i % 2 = 0 := by omega
+        have hdecomp : i = 2 * (i / 2) := by omega
+        constructor
+        · intro h0
+          obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
+          have hdiv : i / 2 = 2 ^ k * t := by
+            have h2eq : 2 * (i / 2) = 2 * (2 ^ k * t) := by rw [← hdecomp, ht, mul_assoc]
+            omega
+          rw [hdiv, Nat.mul_mod_right]
+        · intro h0
+          obtain ⟨t, ht⟩ := Nat.dvd_of_mod_eq_zero h0
+          have hmul : i = (2 * 2 ^ k) * t := by rw [hdecomp, ht, mul_assoc]
+          rw [hmul, Nat.mul_mod_right]
+      by_cases hdiv : (i / 2) % 2 ^ k = 0
+      · have hm : i % (2 * 2 ^ k) = 0 := hmod_iff.mpr hdiv
+        simp [hi, hdiv, hm]; ring
+      · have hm : i % (2 * 2 ^ k) ≠ 0 := fun h => hdiv (hmod_iff.mp h)
+        simp [hi, hdiv, hm]
+
+/-- **Odd-Repetition Walsh Spectrum Non-Vanishing (for all `k : ℕ`, covering HQC-1/3/5 at `k = 7`)**:
+For any odd repetition count `r` (`r % 2 = 1`, e.g. `r = 3` in HQC-1 and `r = 5` in HQC-3/HQC-5)
+and any integer coordinate-sum vector `u : ℕ → ℤ`, the centered `k`-stage Walsh-Hadamard transform
+`whtInt k (fun i => 2 * u i - r)` cannot vanish identically on `[0, 2^k)`. -/
+theorem odd_rep_walsh_nonzero (k r : ℕ) (hodd : r % 2 = 1) (u : ℕ → ℤ) :
+    ∃ j ∈ Finset.range (2 ^ k), whtInt k (fun i => 2 * u i - (r : ℤ)) j ≠ 0 := by
+  by_contra hall
+  have hzero_all : ∀ j ∈ Finset.range (2 ^ k), whtInt k (fun i => 2 * u i - (r : ℤ)) j = 0 :=
+    fun j hj => Classical.byContradiction fun hne => hall ⟨j, hj, hne⟩
+  set v : ℕ → ℤ := fun i => 2 * u i - (r : ℤ)
+  have hzero : ∑ j ∈ Finset.range (2 ^ k), whtInt k v j = 0 := Finset.sum_eq_zero hzero_all
+  have hsum : ∑ j ∈ Finset.range (2 ^ k), whtInt k v j = (2 ^ k : ℤ) * v 0 := by
+    unfold whtInt
+    rw [Finset.sum_comm]
+    have h1 : ∀ i ∈ Finset.range (2 ^ k), (∑ j ∈ Finset.range (2 ^ k), walshSign k i j * v i) =
+        (if i % 2 ^ k = 0 then (2 ^ k : ℤ) else 0) * v i := by
+      intro i _
+      rw [← Finset.sum_mul, sum_walshSign_range k i]
+    rw [Finset.sum_congr rfl h1]
+    have h0mem : 0 ∈ Finset.range (2 ^ k) := Finset.mem_range.mpr (by positivity)
+    have h2 : ∑ i ∈ Finset.range (2 ^ k), (if i % 2 ^ k = 0 then (2 ^ k : ℤ) else 0) * v i =
+        (if 0 % 2 ^ k = 0 then (2 ^ k : ℤ) else 0) * v 0 := by
+      refine Finset.sum_eq_single 0 ?_ ?_
+      · intro i hi hne
+        have hilt : i < 2 ^ k := Finset.mem_range.mp hi
+        have hmod : i % 2 ^ k ≠ 0 := by rw [Nat.mod_eq_of_lt hilt]; exact hne
+        simp [hmod]
+      · intro hnot; exact False.elim (hnot h0mem)
+    rw [h2]; simp
+  rw [hsum] at hzero
+  have h2pos : (0 : ℤ) < (2 ^ k : ℤ) := by positivity
+  have hv0 : v 0 = 0 := by
+    rcases mul_eq_zero.mp hzero with hpow | hv
+    · linarith
+    · exact hv
+  dsimp [v] at hv0
+  omega
+
+/-- Corollary: for odd-repetition dRM (`r = 3` or `5`), whenever the DC coefficient `h[0] = 0`
+(exact half-weight error), there MUST exist a nonzero Walsh index `j ∈ [1, 2^k)` with `h[j] ≠ 0`,
+so the all-zero spectrum branch is mathematically unreachable. -/
+theorem odd_rep_walsh_nonzero_of_h0_zero (k r : ℕ) (hodd : r % 2 = 1) (u : ℕ → ℤ)
+    (hh0 : whtInt k (fun i => 2 * u i - (r : ℤ)) 0 = 0) :
+    ∃ j ∈ Finset.range (2 ^ k), j ≠ 0 ∧ whtInt k (fun i => 2 * u i - (r : ℤ)) j ≠ 0 := by
+  obtain ⟨j, hj, hne⟩ := odd_rep_walsh_nonzero k r hodd u
+  refine ⟨j, hj, ?_, hne⟩
+  intro h0
+  rw [h0] at hne
+  exact hne hh0
+
+-- ===========================================================================
+-- 5. Exact Finite-Sample Key-Level Jensen Inequality for Outer DFR
 -- ===========================================================================
 
 /-- Bernoulli's inequality over `ℚ`: for any `x ≥ -1` and `r : ℕ`, `1 + r * x ≤ (1 + x)^r`. -/

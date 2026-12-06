@@ -16,8 +16,12 @@ Lean `4.37.0-rc1` formalization, partial outward-rounded Model 2 numerical audit
    - Formalizes selected combinatorial identities and inequalities underlying Propositions 6.1.1-6.1.4 and the Model 1 binomial-tail analysis (`Core.lean`), plus a hardened `overlapCount` with explicit out-of-bounds zero guard (`overlapCount_eq_zero_of_gt_w`).
    - Formalizes auxiliary combinatorial and polynomial Chernoff lemmas used in the MDS uniform-message Model 2 upper bound (`MdsBound.lean`: `indicator_ge_le_choose`, `mdsInnerA_le_choose`, `mdsInnerA_zero_of_lt_half`, `coeff_mul_pow_le_eval`, `coeff_le_eval_div_pow`).
 
-3. **Auxiliary Algebraic & Finite-Sample Lemmas for Key-Level Variance (`HqcDfr/KeySpectrum.lean`, 7 public declarations)**:
-   - Formalizes the triangular-kernel block variance decomposition (`block_variance_triangular_sum`), symmetric-difference parity weight (`symmDiff_card_add_two_inter`), power-model pair-bias monotonicity (`pairBias_mono_autocorr`), a sufficient zero-collision condition (`sIntra_eq_zero_of_no_intra_collision`), and abstract finite-sample Jensen inequalities (`bernoulli_rat_ineq`, `jensen_pow_avg_le`, `jensen_sq_exact_gap`).
+3. **Auxiliary Algebraic, Global-Sum Invariance, Walsh Non-Vanishing & Finite-Sample Lemmas (`HqcDfr/KeySpectrum.lean`, 11 public declarations)**:
+   - `block_variance_triangular_sum`: Exact triangular-kernel block variance decomposition $\sum_{i,j<B} f(|i-j|) = B f(0) + 2\sum_{d=1}^{B-1}(B-d)f(d)$.
+   - `cyclic_autocorr_sum_fixed_weight`: Proves $\sum_{d=1}^{n-1} A_x(d) = |x|(|x|-1)$ for any $x \subseteq [0, n)$, establishing algebraically why the first-order linear autocorrelation sum in global syndrome-weight variance is key-invariant across all fixed-weight keys (unlike the truncated local kernel $S_{\mathrm{intra}}$).
+   - `sIntra_eq_zero_iff_no_intra_collision`: Exact biconditional characterization of $S_{\mathrm{intra}}(x, y) = 0$.
+   - `odd_rep_walsh_nonzero`, `odd_rep_walsh_nonzero_of_h0_zero`: Proves that for any odd repetition count $r$ (`r = 3` in HQC-1, `r = 5` in HQC-3/HQC-5) and any integer coordinate-sum vector $u : \mathrm{Fin}\,128 \to \mathbb{Z}$, the centered Walsh-Hadamard transform $\mathrm{WHT}(2u - r)$ cannot vanish identically (so `h[0] = 0` implies $\exists j \neq 0, h[j] \neq 0$).
+   - `symmDiff_card_add_two_inter`, `pairBias_mono_autocorr`, `bernoulli_rat_ineq`, `jensen_pow_avg_le`, `jensen_sq_exact_gap`.
    - *Scope note*: These are auxiliary algebraic and finite-space probability lemmas; formally bridging them to the full HQC fixed-weight convolution probability space (via exact hypergeometric parity covariance $\gamma_{x,y}(d)$) is left for future work.
 
 4. **Partial Outward-Rounded (Semi-Rigorous) MDS Model 2 Upper-Bound Estimator (`scripts/certify_mds_outward.c`)**:
@@ -29,19 +33,23 @@ Lean `4.37.0-rc1` formalization, partial outward-rounded Model 2 numerical audit
    | **HQC-3** | `(35851, 56, 17, 640)` | `-196.6955` | `13636` (`+7.49σ`, `[13515, 13758]`) |
    | **HQC-5** | `(57637, 90, 30, 640)` | `-257.5680` | `22589` (`+9.45σ`, `[22434, 22744]`) |
 
-5. **Incremental Explanatory Power Beyond MTV (ePrint 2025/2218), Exact Walsh Tie-Index Formula, & Per-$W$ Tilted-MCMC at $W = 6454$ (`scripts/verify_walsh_q.c`, `scripts/exp_priority1_saddle_mtv.c`, `scripts/exp_priority1_saddle_is.c`)**:
-   - **Exact 1-WHT uniform-message failure probability (`verify_walsh_q.c`)**: Differentially verified $q_i(e_i) = 1 - 2^{-|H|}$ (with exact handling of `h[0] == 0`) against brute-force 256-message enumeration across `21,000` blocks (including `5,242` exact tie cases and `1,000` `wt = 192` edge cases) with **0 mismatches**.
-   - **Near-zero correlation with Mesnard–Tillich–Vasseur (ePrint 2025/2218, PQCrypto 2026) (`exp_priority1_saddle_mtv.c`)**: Across 200 uniform random HQC-1 keys (36.8M dRM blocks, uniform random messages), our exact hypergeometric $V_{\mathrm{MTV}}(x, y) = \mathrm{Var}(W_{\mathrm{global}} \mid x, y)$ reproduces MTV's reported cross-key std (`10.5845` vs MTV `10.59`) and exhibits near-zero sample correlation with $V_{\mathrm{intra}}$ (`r = +0.0041`, $R^2 = 0.0000$). Predicting uniform-message per-key inner-block DFR: `V_MTV` alone yields $R^2 = 0.0001$ ($r = +0.0122$), whereas `V_intra` / `S_intra` alone yield $R^2 = 0.7740$ / $0.7738$ ($r = +0.8798$), with joint incremental $\Delta R^2 = +0.7740$.
-   - **Per-$W$ tilted-MCMC + Rao-Blackwellized $q_i(e_i)$ + $Q_2$/$Q_3$ joint moments at $W = 6454$ (`exp_priority1_saddle_is.c`)**: Using unbiased bounded-integer swap MCMC targeting an exponentially tilted ideal fixed-weight error distribution ($\lambda = 0.123$, `acc_rate = 0.544`, 11 strictly distinct stratified keys, 0 duplicates, 5 independent chains/key) and 2D local surface regression $\ln p(W, z) = a + b(W - 6454) + c\,z + d(W - 6454)\,z$ over exact per-$W$ slices in `[6394, 6514]`:
-     - Exact local slope at $W = 6454$: $c(6454) = 0.0791 \pm 0.0021$ (`95% CI = [0.0734, 0.0848]`), with cross-term $d = -0.000058$.
-     - Exact 2-block joint failure moment $Q_2(E) = [z^2]\prod_{i=1}^{46}(1 + q_i(E_i)z)$: slope $c_2(6454) = 0.1576 \pm 0.0076$ (matching $2c = 0.1582$), while $\mathbb{E}[Q_2] / \bigl(\binom{46}{2} p^2\bigr) \in [0.65, 0.99]$ reflects fixed-weight inter-block negative association.
-     - Same-baseline inner comparison at $W = 6454$: exact MDS union-bound $p_{\mathrm{UB}}(6454) = 1.046778 \times 10^{-2}$ (`log2 = -6.5779`) vs uniform-message $\hat{p}(z=0, 6454) = 8.634639 \times 10^{-3}$ (`log2 = -6.8556`, single-block slack `0.2777 bits`).
-     - Exact 50,000-key empirical MGF (16th-power model, zero hardcoded cumulants): $\widehat{J} = +1.3186\text{ bits}$ (`ESS = 4217.5 / 50000`).
-     - *Scope note*: These results quantify local key-conditioned inner-block and 2-block/3-block failure moments under uniform messages; they do not by themselves establish or refute the full worst-case message $\delta_{\mathrm{PKE}} = \mathbb{E}_K[\max_m D(K, m)]$ bound of Spec Definition 6.2.1.
+5. **Incremental Explanatory Power Beyond MTV (ePrint 2025/2218), Zero-Inclusive Joint Failure Moments $Q_1/Q_2/Q_3$, & Out-of-Sample Validation (`scripts/verify_walsh_q.c`, `scripts/exp_priority1_saddle_mtv.c`, `scripts/exp_priority1_saddle_is.c`)**:
+   - **Exact 1-WHT uniform-message failure probability (`verify_walsh_q.c`)**: Differentially verified $q_i(e_i) = 1 - 2^{-|H|}$ against brute-force 256-message enumeration across `21,000` blocks (`15,000` random, `5,000` tie-heavy, `1,000` `wt = 192`) with **0 mismatches**.
+   - **Near-zero sample correlation with Mesnard–Tillich–Vasseur (ePrint 2025/2218, PQCrypto 2026) (`exp_priority1_saddle_mtv.c`)**: Across 200 uniform random HQC-1 keys (36.8M dRM blocks, uniform random messages), our hypergeometric $V_{\mathrm{MTV}}(x, y) = \mathrm{Var}(W_{\mathrm{global}} \mid x, y)$ reproduces MTV's reported cross-key std (`10.5845` vs MTV `10.59`) and exhibits near-zero sample correlation with $V_{\mathrm{intra}}$ (`r = +0.0041`, $R^2 = 0.0000$). Predicting uniform-message per-key inner-block DFR: `V_MTV` alone yields $R^2 = 0.0001$, whereas `V_intra` / `S_intra` alone yield $R^2 = 0.7740$ / $0.7738$ (incremental $\Delta R^2 = +0.7740$).
+   - **Zero-inclusive log-link quasi-likelihood for $Q_1, Q_2, Q_3$ at $W = 6454$ (`exp_priority1_saddle_is.c`)**: Using unbiased bounded-integer swap MCMC ($\lambda = 0.123$, `acc_rate = 0.544`, 11 strictly distinct stratified keys, 5 independently seeded replicates/key, 0% dropped slices) with Rao-Blackwellized $q_i(e_i)$ over per-$W$ slices in `[6394, 6514]`:
+     - **Multiplicative moment scaling** $Q_k(W, z) \approx A_k(W) e^{k c_1(W) z}$ at $W = 6454$:
+       - $Q_1$: pooled $c_1 = 0.07325$ (rep mean `0.07333`, SE `0.00185`, 95% t-CI `[0.06812, 0.07839]`).
+       - $Q_2$: pooled $c_2 = 0.14677$ (rep mean `0.14748`, SE `0.00871`, vs $2 c_1 = 0.14651$); paired contrast $c_2 - 2 c_1 = +0.00082 \pm 0.00650$ (95% CI `[-0.01723, +0.01888]`).
+       - $Q_3$: pooled $c_3 = 0.20481$ (rep mean `0.20742`, SE `0.03866`, vs $3 c_1 = 0.21976$); paired contrast $c_3 - 3 c_1 = -0.01256 \pm 0.03769$ (95% CI `[-0.11720, +0.09207]`).
+     - **Window-aggregated factorial-moment ratios (`W ∈ [6444, 6464]`)**: Sub-binomial second factorial moments observed both against homogeneous $\binom{46}{2}\bar{p}^2$ (`0.7730` to `1.0426`) and exact per-block inhomogeneous $\sum_{i<j}\hat{p}_i\hat{p}_j$ (`0.7747` to `1.0442`).
+     - **Same-baseline inner comparison at $W = 6454$**: MDS union-bound $p_{\mathrm{UB}}(6454) = 1.046778 \times 10^{-2}$ (`log2 = -6.5779`) vs zero-inclusive $\hat{p}(z=0, 6454) = 8.885404 \times 10^{-3}$ (`log2 = -6.8143 ± 0.0143`, single-block slack `0.2364 bits`).
+     - **50,000-key empirical MGF (16th-power model, 200-resample bootstrap CI)**: $\widehat{J} = +1.1255\text{ bits}$ (`95% CI = [+0.9946, +1.2715]`, `ESS = 4643.4 / 50000`).
+     - **Out-of-sample key validation (15 completely independent uniform random HQC-1 keys, separate PRNG seed, pure random draw `z ∈ [-2.30, +1.28]`)**: Zero-refit predictive $R^2 = 0.6202$, OOS $c_1 = 0.09366$, OOS $c_2 = 0.18932$ (vs $2 c_{1,\mathrm{oos}} = 0.18732$), OOS $c_3 = 0.20329$.
+     - *Scope note*: These results quantify local key-conditioned low-order joint failure moments under uniform messages; full worst-case message $\delta_{\mathrm{PKE}} = \mathbb{E}_K[\max_m D(K, m)]$ and $Q_{16}$ rare-event sampling remain open future work.
 
 ## Verification & Audit
 
-Run the full Lean 4 build, static forbidden-token check, and strict axiom allowlist + completeness check across all 41 unique public declarations:
+Run the full Lean 4 build, static forbidden-token check, and strict axiom allowlist + completeness check across all 45 unique public declarations:
 
 ```bash
 ./scripts/audit.sh
@@ -50,7 +58,7 @@ Run the full Lean 4 build, static forbidden-token check, and strict axiom allowl
 Expected result:
 - `PASS: Zero sorry / native_decide / axiom / admit in Lean code.`
 - `Build completed successfully (3045 jobs).`
-- `PASS: Strict axiom allowlist & completeness verified across all 41 unique declarations.` (`[propext, Classical.choice, Quot.sound]` only)
+- `PASS: Strict axiom allowlist & completeness verified across all 45 unique declarations.` (`[propext, Classical.choice, Quot.sound]` only)
 - `=== ALL AUDITS PASSED ===`
 
 ## Module Layout
@@ -58,11 +66,11 @@ Expected result:
 - `HqcDfr/Core.lean` (12 public declarations): Selected Spec Section 6.1 combinatorial identities and binomial-tail monotonicity.
 - `HqcDfr/Witness.lean` (17 public declarations): Algebraic RS locator theorem, exact HQC-1 cyclic convolution, GF(256)/RS/dRM implementation, and zero-stitching ideal fixed-weight three-way counterexample.
 - `HqcDfr/MdsBound.lean` (5 public declarations): Auxiliary MDS inner-code combinatorial and polynomial Chernoff lemmas.
-- `HqcDfr/KeySpectrum.lean` (7 public declarations): Auxiliary triangular-kernel variance decomposition, symmetric-difference parity weight, power-model pair-bias monotonicity, sufficient zero-collision condition, and finite-sample Jensen inequalities.
-- `HqcDfr/CheckAxioms.lean`: `#print axioms` audit target for all 41 public declarations.
+- `HqcDfr/KeySpectrum.lean` (11 public declarations): Triangular-kernel variance decomposition, global autocorrelation sum invariance, biconditional zero-collision characterization, odd-repetition Walsh non-vanishing, and finite-sample Jensen inequalities.
+- `HqcDfr/CheckAxioms.lean`: `#print axioms` audit target for all 45 public declarations.
 - `scripts/audit.sh`: Automated static + build + strict Python axiom allowlist & full-set completeness verifier.
 - `scripts/certify_mds_outward.c`: Partial outward-rounded (semi-rigorous) MDS Model 2 upper-bound estimator.
 - `scripts/verify_walsh_q.c`: 21,000-block differential verifier for the exact 1-WHT uniform-message failure probability $q_i(e_i) = 1 - 2^{-|H|}$.
-- `scripts/exp_priority1_saddle_mtv.c`, `scripts/exp_priority1_saddle_is.c`: Model 2 MDS maximizer $\widehat{W}^\star$, MTV (2025/2218) comparison, and per-$W$ tilted-MCMC + $Q_2$/$Q_3$ joint moment measurement at $W = 6454$.
+- `scripts/exp_priority1_saddle_mtv.c`, `scripts/exp_priority1_saddle_is.c`: Model 2 MDS maximizer $\widehat{W}^\star$, MTV (2025/2218) correlation analysis, zero-inclusive $Q_1/Q_2/Q_3$ quasi-likelihood at $W = 6454$, bootstrap empirical MGF, and 15-key out-of-sample validation.
 - `scripts/exp_track2_spectrum.c`, `scripts/exp_track2_jensen.c`, `scripts/exp_track2_condW_tail.c`: Bulk intra-block spectrum, Model 1 Jensen dispersion, and fixed-$W$ tail experiments.
 - `scripts/audit_model2.c`, `scripts/sim_hqc1_full_audit.c`, `scripts/sim_perkey_hqc.c`: Independent Model 2 audit and unmodified HQC-1 Monte Carlo harnesses.

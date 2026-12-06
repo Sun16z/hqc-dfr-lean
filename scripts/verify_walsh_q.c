@@ -12,10 +12,9 @@
  *       Else (all h[j] == 0): only a=0 decodes to 0, so q_i = 255/256.
  *
  * Differentially tested against brute-force 256-message enumeration across:
- *   - 20,000 random HQC-1 error blocks (weights 96..220)
- *   - 5,000 exact weight-96 blocks (guaranteed two-way & multi-way ties!)
- *   - 1,000 exact weight-192 blocks (testing h[0] == 0 edge case!)
- *   - Exact HQC-1 witness masks (mask72, mask96, mask100)
+ *   - 15,000 random HQC-1 error blocks (weights 96..210)
+ *   - 5,000 targeted tie-heavy weight-96 blocks (guaranteed two-way & multi-way ties)
+ *   - 1,000 exact weight-192 blocks (testing h[0] == 0 edge case; total = 21,000 blocks)
  *
  * Compile: clang -O3 scripts/verify_walsh_q.c -lm -o scripts/verify_walsh_q
  */

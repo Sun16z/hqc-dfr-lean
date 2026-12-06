@@ -40,7 +40,11 @@ import HqcDfr.KeySpectrum
 #print axioms HqcDfr.block_variance_triangular_sum
 #print axioms HqcDfr.symmDiff_card_add_two_inter
 #print axioms HqcDfr.pairBias_mono_autocorr
+#print axioms HqcDfr.cyclic_autocorr_sum_fixed_weight
+#print axioms HqcDfr.sIntra_eq_zero_iff_no_intra_collision
 #print axioms HqcDfr.sIntra_eq_zero_of_no_intra_collision
+#print axioms HqcDfr.odd_rep_walsh_nonzero
+#print axioms HqcDfr.odd_rep_walsh_nonzero_of_h0_zero
 #print axioms HqcDfr.bernoulli_rat_ineq
 #print axioms HqcDfr.jensen_pow_avg_le
 #print axioms HqcDfr.jensen_sq_exact_gap

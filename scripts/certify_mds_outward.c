@@ -212,7 +212,7 @@ static void certify_instance(const char *name, int n, int n1, int r, int B, int 
         }
     }
 
-    /* Exact r-fold nonnegative convolution of a_hi under FE_UPWARD */
+    /* Partial directed-rounded r-fold nonnegative convolution of a_hi under FE_UPWARD */
     int max_deg = r * B;
     double *cur = (double *)calloc((size_t)(max_deg + 1), sizeof(double));
     double *nxt = (double *)calloc((size_t)(max_deg + 1), sizeof(double));
