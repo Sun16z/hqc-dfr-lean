@@ -1,14 +1,14 @@
 /*
- * Outward-Rounded Directed-Rounding (IEEE-754 FE_UPWARD / FE_DOWNWARD) Certifier
- * for HQC 2026-10-12 / v5.1 MDS Uniform-Message Model 2 DFR Bound.
+ * Partial Outward-Rounded (Semi-Rigorous) Model 2 Upper-Bound Estimator
+ * for HQC 2026-10-12 / v5.1 MDS Uniform-Message DFR Analysis.
  *
- * Computes RIGOROUS outward-rounded interval enclosures [lo, hi] for:
- *  - Every Eq. (9) / MDS inner-code polynomial convolution term [X^u] A(X)^r (1+X)^(N-rB) / C(N, u)
- *    via exact nonnegative DP in directed rounding (ZERO subtractive cancellation!)
- *  - Rigorous outward-rounded upper bound on Model 2 DFR under MDS uniform-message projection
- *    for HQC-1, HQC-3, and HQC-5, PLUS explicit check of the non-truncated Eq. (8) probability mass.
+ * Uses IEEE-754 FE_UPWARD / FE_DOWNWARD directed rounding for the nonnegative inner-code
+ * polynomial convolution stage [X^u] A(X)^r (1+X)^(N-rB) / C(N, u).
+ * NOTE: The Eq. (8) weight PMF stage (pr_t, pr_t12, pr_ep, pr_tr) currently uses FE_TONEAREST
+ * and a 2048-point Fourier grid; this program is a semi-rigorous estimator, not a full-chain
+ * interval certificate.
  *
- * Compile with: clang -O2 -frounding-math scripts/certify_mds_outward.c -lm -o scripts/certify_mds_outward
+ * Compile with: clang -O3 -frounding-math scripts/certify_mds_outward.c -lm -o scripts/certify_mds_outward
  */
 
 #include <stdio.h>
