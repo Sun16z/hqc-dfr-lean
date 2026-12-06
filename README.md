@@ -28,7 +28,7 @@ Lean `4.37.0-rc1` formalization, partial outward-rounded Model 2 numerical audit
 4. **Partial Outward-Rounded (Semi-Rigorous) MDS Model 2 Upper-Bound Estimator (`scripts/certify_mds_outward.c`)**:
    - The inner-code polynomial convolution stage uses IEEE-754 `FE_UPWARD` / `FE_DOWNWARD` directed rounding with nonnegative DP; the Eq. (8) weight PMF stage (`pr_t`, `pr_t12`, `pr_ep`, `pr_tr`) currently uses `FE_TONEAREST` and a 2048-point Fourier grid (not yet a full-chain MPFR/Arb interval certificate).
 
-   | Parameter Set | $(n, n_1, r, B)$ | Partial `FE_UPWARD` $\log_2(\mathrm{DFR})$ | Numerically Identified MDS Upper-Bound Maximizer $\widehat{W}^\star$ (90% Mass) |
+   | Parameter Set | $(n, n_1, t{+}1, B)$ | Partial `FE_UPWARD` $\log_2(\mathrm{DFR})$ | Numerically Identified MDS Upper-Bound Maximizer $\widehat{W}^\star$ (90% Mass) |
    | :--- | :--- | :--- | :--- |
    | **HQC-1** | `(17669, 46, 16, 384)` | `-128.3601` | `6454` (`+6.61σ`, `[6374, 6534]`) |
    | **HQC-3** | `(35851, 56, 17, 640)` | `-196.6955` | `13636` (`+7.49σ`, `[13515, 13758]`) |
