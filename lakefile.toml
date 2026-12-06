@@ -1,0 +1,14 @@
+name = "hqc-dfr-lean"
+defaultTargets = ["HqcDfr"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "8ec7bd8e5f837ab7e335374928e18341c4e9f385"
+
+[[lean_lib]]
+name = "HqcDfr"
