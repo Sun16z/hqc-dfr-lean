@@ -1,17 +1,35 @@
 /*
- * Boss #1: Full-Chain Outward-Rounded Interval Certificate for NIST HQC v5.1 (2026-10-12)
- *          Model 2 MDS Uniform-Message DFR Upper Bound.
+ * Boss #1 (Red-Team Hardened v2): Full-Chain Outward-Rounded Interval Certificate for
+ *          NIST HQC v5.1 (2026-10-12) Model 2 MDS Uniform-Message DFR Upper Bound.
  *
- * Eliminates BOTH semi-rigorous approximations of certify_mds_outward.c:
+ * Fixes all red-team P0 findings (P0-03, P0-04, P0-05, P0-06, P0-07):
  *   1. ZERO Fourier grid / cos / atan2 cancellation: computes Eq. (8) denominator [z^s] H(z)^n
- *      and numerator [y^r] O(y)^m E(y)^{n-m} via 100% NONNEGATIVE polynomial convolution
- *      (binary exponentiation + incremental stepping) with exact power-of-2 ldexp() rescaling.
- *   2. 100% directed rounding (FE_UPWARD for upper bounds, FE_DOWNWARD for lower bounds) across
- *      ALL stages (hypergeometric h_j, pr_t, pr_t12, pr_ep, pr_tr, inner convolution A(X)^r),
- *      with 2-ULP conservative nextafter() envelopes around every libm exp()/log() call
- *      (guarding against non-correctly-rounded transcendental libm on macOS ARM64).
- *   3. Explicit certified missing-mass guard: adds missing_hi = max(0, 1 - sum_u pr_tr_lo[u])
- *      directly to the final DFR upper bound.
+ *      and numerator [y^r] O(y)^m E(y)^{n-m} via 100% nonnegative polynomial convolution
+ *      in the truncated ring R_{>=0}[X]/(X^L) with exact power-of-2 ldexp() rescaling
+ *      (with directed rounding active before ldexp() to guard subnormals) and rigorous
+ *      truncated-ring L1 tail_sum tracking.
+ *   2. Exact Chernoff generating-function bound for omitted m-window tails outside [m_lo, m_hi]:
+ *        Pr(M >= b | S = s) <= G(z, t)^n / (z^s t^b D_s)   (z > 0, t > 1)
+ *        Pr(M <= a | S = s) <= G(z, t)^n / (z^s t^a D_s)   (z > 0, 0 < t < 1)
+ *      where G(z, t) = sum_j h_j z^j t^{j mod 2} and D_s = [z^s] H(z)^n.
+ *      Separates true omitted probability mass from interval width.
+ *   3. Zero silent truncation across ALL stages:
+ *      - Stages 4a/4b/4c (pr_t12, pr_ep, pr_tr): every skipped or hypergeometric-tail term
+ *        is rigorously upper-bounded (using exact algebraic unimodality for hypergeometric
+ *        early exits) and accumulated into eps_chain_hi.
+ *      - Stage 5 (inner-code convolution): replaces the old lb_hi > -700 cutoff with exact
+ *        log-space log_bin_rem_hi[j] for ALL j = 0..rem and log-sum-exp with explicit tail
+ *        envelope n_small * exp_hi(-40.0), so ZERO positive terms are dropped.
+ *   4. True certified total DFR upper bound:
+ *        dfr_total_hi = mds_main_hi + eps_chain_hi   (under FE_UPWARD)
+ *      with corrected negative-numerator log2 division (log_hi(dfr_total_hi) / ln2_hi),
+ *      upward-rounded decimal ceiling (%.4f under FE_UPWARD / ceil) AND exact IEEE-754 hex (%a).
+ *
+ * Scope note on elementary functions:
+ *   This self-contained C program uses IEEE-754 directed rounding (FE_UPWARD/FE_DOWNWARD) for
+ *   all arithmetic and conservative 2-ULP nextafter() envelopes around libm log()/exp().
+ *   When libmpfr is installed, swapping log_hi/log_lo/exp_hi/exp_lo to MPFR yields a formal
+ *   correctly-rounded certificate without algorithmic changes.
  *
  * Compile: clang -O3 -Wall -Wextra -frounding-math scripts/certify_mds_full_interval.c -lm -o scripts/certify_mds_full_interval
  */
@@ -22,10 +40,11 @@
 #include <string.h>
 #include <math.h>
 #include <fenv.h>
+#include <assert.h>
 
 #pragma STDC FENV_ACCESS ON
 
-/* 2-ULP conservative envelopes around libm log/exp to protect against macOS ARM64 libm rounding */
+/* 2-ULP conservative envelopes around libm log/exp to protect against non-CR libm */
 static inline double log_hi(double x) {
     double v = log(x);
     return nextafter(nextafter(v, INFINITY), INFINITY);
@@ -38,12 +57,6 @@ static inline double exp_hi(double x) {
     if (x < -745.0) return nextafter(0.0, INFINITY);
     double v = exp(x);
     return nextafter(nextafter(v, INFINITY), INFINITY);
-}
-static inline double exp_lo(double x) {
-    if (x < -745.0) return 0.0;
-    double v = exp(x);
-    double r = nextafter(nextafter(v, -INFINITY), -INFINITY);
-    return (r > 0.0) ? r : 0.0;
 }
 
 static double *lg_lo = NULL, *lg_hi = NULL;
@@ -77,13 +90,11 @@ static inline double lcomb_lo(int n, int k) {
     return lg_lo[n] - lg_hi[k] - lg_hi[n - k];
 }
 static inline double lcomb_hi_fast(int n, int k) { return lg_hi[n] - lg_lo[k] - lg_lo[n - k]; }
-static inline double lcomb_lo_fast(int n, int k) { return lg_lo[n] - lg_hi[k] - lg_hi[n - k]; }
 
 /*
- * Nonnegative polynomial scaled by exact power of 2:
- *   P(x) = 2^(scale2) * (sum_{i=0}^{len-1} c[i] x^i + tail(x)),
- * where ||tail||_1 <= tail_sum (always 0 for FE_DOWNWARD; rigorously tracked for FE_UPWARD).
- * Exact ldexp() rescaling introduces ZERO rounding error!
+ * Nonnegative truncated polynomial in R_{>=0}[X]/(X^len), scaled by exact power of 2:
+ *   P(x) = 2^(scale2) * (sum_{i=0}^{len-1} c[i] x^i + tail(x))  mod x^len,
+ * where ||tail||_1 <= tail_sum in R_{>=0}[X]/(X^len) (0 for FE_DOWNWARD; tracked for FE_UPWARD).
  */
 typedef struct {
     double *c;
@@ -106,6 +117,7 @@ static void sp_renorm_prune(ScaledPoly *p, int round_mode) {
     if (mx == 0.0) return;
     int e = 0;
     frexp(mx, &e);
+    fesetround(round_mode);
     if (e != 0) {
         for (int i = 0; i < p->len; i++) {
             if (p->c[i] != 0.0) p->c[i] = ldexp(p->c[i], -e);
@@ -113,10 +125,9 @@ static void sp_renorm_prune(ScaledPoly *p, int round_mode) {
         if (p->tail_sum != 0.0) p->tail_sum = ldexp(p->tail_sum, -e);
         p->scale2 += e;
     }
-    /* Rigorous window pruning at 1e-35: for FE_DOWNWARD dropping is valid; for FE_UPWARD accumulate into tail_sum */
+    /* Rigorous truncated-ring pruning at 1e-35 */
     const double thresh = 1e-35;
     if (round_mode == FE_UPWARD) {
-        fesetround(FE_UPWARD);
         for (int i = 0; i < p->len; i++) {
             double v = p->c[i];
             if (v > 0.0 && v < thresh) { p->tail_sum += v; p->c[i] = 0.0; }
@@ -128,7 +139,7 @@ static void sp_renorm_prune(ScaledPoly *p, int round_mode) {
     }
 }
 
-/* Exact directed-rounded truncated nonnegative convolution with rigorous L1 tail tracking */
+/* Exact directed-rounded nonnegative convolution in R_{>=0}[X]/(X^{out_len}) */
 static void sp_mul(const ScaledPoly *a, const ScaledPoly *b, ScaledPoly *out, int out_len, int round_mode) {
     fesetround(round_mode);
     memset(out->c, 0, (size_t)out_len * sizeof(double));
@@ -159,7 +170,7 @@ static void sp_mul(const ScaledPoly *a, const ScaledPoly *b, ScaledPoly *out, in
     sp_renorm_prune(out, round_mode);
 }
 
-/* Binary exponentiation: res = base^exp mod x^max_len under round_mode */
+/* Binary exponentiation: res = base^exp in R_{>=0}[X]/(X^{max_len}) under round_mode */
 static void sp_pow(const ScaledPoly *base, int exponent, ScaledPoly *res, int max_len, int round_mode) {
     ScaledPoly cur, tmp;
     sp_init(&cur, max_len);
@@ -192,6 +203,81 @@ static void sp_pow(const ScaledPoly *base, int exponent, ScaledPoly *res, int ma
         }
     }
     sp_free(&cur); sp_free(&tmp);
+}
+
+/*
+ * Rigorous Chernoff generating-function tail bound for Eq. (8):
+ *   If is_upper == 1: upper bound on Pr(M >= m_thr | S = s) using z > 0, t > 1.
+ *   If is_upper == 0: upper bound on Pr(M <= m_thr | S = s) using z > 0, 0 < t < 1.
+ * Inequality holds for ANY exact positive doubles z, t satisfying the t-sign condition.
+ */
+static double chernoff_m_tail_hi(int n, int s, int deg, const double *h_hi,
+                                 double log_Hden_lo, int m_thr, int is_upper) {
+    /* Step 1: Uncertified 2D Newton search in FE_TONEAREST to find near-optimal (alpha, beta) */
+    fesetround(FE_TONEAREST);
+    double alpha = 0.0, beta = is_upper ? 0.2 : -0.2;
+    for (int iter = 0; iter < 40; iter++) {
+        double G = 0.0, E1 = 0.0, E2 = 0.0, E11 = 0.0, E12 = 0.0, E22 = 0.0;
+        for (int j = 0; j <= deg; j++) {
+            double hj = h_hi[j];
+            if (hj <= 0.0) continue;
+            int odd = j & 1;
+            double w = hj * exp((double)j * alpha + (double)odd * beta);
+            G   += w;
+            E1  += w * (double)j;
+            E2  += w * (double)odd;
+            E11 += w * (double)j * (double)j;
+            E12 += w * (double)j * (double)odd;
+            E22 += w * (double)odd;
+        }
+        double m1 = E1 / G, m2 = E2 / G;
+        double g1 = (double)n * m1 - (double)s;
+        double g2 = (double)n * m2 - (double)m_thr;
+        if (fabs(g1) < 1e-8 && fabs(g2) < 1e-8) break;
+        double h11 = (double)n * (E11 / G - m1 * m1);
+        double h12 = (double)n * (E12 / G - m1 * m2);
+        double h22 = (double)n * (E22 / G - m2 * m2);
+        double det = h11 * h22 - h12 * h12;
+        if (det <= 1e-30) break;
+        double da = (h22 * g1 - h12 * g2) / det;
+        double db = (-h12 * g1 + h11 * g2) / det;
+        if (da > 1.0) da = 1.0; if (da < -1.0) da = -1.0;
+        if (db > 1.0) db = 1.0; if (db < -1.0) db = -1.0;
+        alpha -= da;
+        beta  -= db;
+    }
+
+    double z = exp(alpha);
+    double t = exp(beta);
+    if (!(z > 0.0 && isfinite(z))) z = 1.0;
+    if (is_upper && !(t > 1.0 && isfinite(t))) t = 1.5;
+    if (!is_upper && !(t > 0.0 && t < 1.0)) t = 0.5;
+    assert(z > 0.0);
+    assert(is_upper ? (t > 1.0) : (t > 0.0 && t < 1.0));
+
+    /* Step 2: 100% rigorous outward-rounded evaluation for exact constants (z, t) */
+    fesetround(FE_UPWARD);
+    double G_hi = 0.0;
+    double zpow_hi = 1.0;
+    for (int j = 0; j <= deg; j++) {
+        if (h_hi[j] > 0.0) {
+            double term = h_hi[j] * zpow_hi;
+            if (j & 1) term *= t;
+            G_hi += term;
+        }
+        zpow_hi *= z;
+    }
+    double lG_hi = log_hi(G_hi);
+    double lz_lo = log_lo(z);
+    double lt_lo = log_lo(t);
+
+    fesetround(FE_DOWNWARD);
+    double s_lz_lo = (double)s * lz_lo;
+    double m_lt_lo = (double)m_thr * lt_lo;
+
+    fesetround(FE_UPWARD);
+    double log_bound_hi = (double)n * lG_hi - s_lz_lo - m_lt_lo - log_Hden_lo;
+    return exp_hi(log_bound_hi);
 }
 
 /* Compute certified [log_A_hi] for MDS uniform-message inner bound */
@@ -228,7 +314,8 @@ static void compute_mds_A_hi(int B, int d, double *log_A_hi) {
 }
 
 static void certify_full_instance(const char *name, int n, int n1, int r_thr, int B, int d,
-                                  int w, int wr, int we, double p_ref, int m_half_span) {
+                                  int w, int wr, int we, double p_ref, int m_half_span,
+                                  int target_bits) {
     init_log_fact(n + 10);
     int N = n1 * B;
     int s = w * wr;
@@ -251,244 +338,207 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
         fesetround(FE_DOWNWARD); h_lo[j + 1] = (h_lo[j] * num) / den;
         fesetround(FE_UPWARD);   h_hi[j + 1] = (h_hi[j] * num) / den;
     }
+    fesetround(FE_TONEAREST);
     for (int j = 1; j <= deg; j += 2) p_tilde += 0.5 * (h_lo[j] + h_hi[j]);
 
-    /* 2. Exact certified Eq. (8) denominator [z^s] H(z)^n (ZERO Fourier grid!) */
-    ScaledPoly H_lo, H_hi, Hn_lo, Hn_hi;
-    sp_init(&H_lo, deg + 1); sp_init(&H_hi, deg + 1);
-    for (int j = 0; j <= deg; j++) { H_lo.c[j] = h_lo[j]; H_hi.c[j] = h_hi[j]; }
-    sp_init(&Hn_lo, s + 1); sp_init(&Hn_hi, s + 1);
+    /* 2. Exact certified Eq. (8) denominator lower bound log_Hden_lo <= ln([z^s] H(z)^n) */
+    ScaledPoly H_lo, Hn_lo;
+    sp_init(&H_lo, deg + 1);
+    for (int j = 0; j <= deg; j++) H_lo.c[j] = h_lo[j];
+    sp_init(&Hn_lo, s + 1);
     sp_pow(&H_lo, n, &Hn_lo, s + 1, FE_DOWNWARD);
-    sp_pow(&H_hi, n, &Hn_hi, s + 1, FE_UPWARD);
 
-    double log_Hden_lo, log_Hden_hi;
+    double log_Hden_lo;
     {
-        fesetround(FE_UPWARD);
-        double c_s_hi = Hn_hi.c[s] + Hn_hi.tail_sum;
+        assert(Hn_lo.c[s] > 0.0);
         double lc_lo = log_lo(Hn_lo.c[s]);
-        double lc_hi = log_hi(c_s_hi);
         fesetround(FE_DOWNWARD);
         log_Hden_lo = lc_lo + (double)Hn_lo.scale2 * ((Hn_lo.scale2 >= 0) ? ln2_lo : ln2_hi);
-        fesetround(FE_UPWARD);
-        log_Hden_hi = lc_hi + (double)Hn_hi.scale2 * ((Hn_hi.scale2 >= 0) ? ln2_hi : ln2_lo);
     }
-    sp_free(&H_lo); sp_free(&H_hi); sp_free(&Hn_lo); sp_free(&Hn_hi);
+    sp_free(&H_lo); sp_free(&Hn_lo);
 
-    /* 3. Exact certified Eq. (8) numerator [y^r] O(y)^m E(y)^{n-m} for m in [m_lo, m_hi] (step 2) */
+    /* 3. Exact certified Eq. (8) numerator upper bound [y^r] O(y)^m E(y)^{n-m} for m in [m_lo, m_hi] */
     int o_deg = (deg - 1) / 2, e_deg = deg / 2;
     int m_center = (int)round(n * p_tilde);
     if ((m_center - s) % 2 != 0) m_center++;
     int m_lo = m_center - 2 * m_half_span;
     int m_hi = m_center + 2 * m_half_span;
-    if (m_lo < 0) m_lo = (s % 2);
+    if (m_lo < (s % 2)) m_lo = (s % 2);
     if (m_hi > s) m_hi = s;
     if (m_hi > n) m_hi = ((n - s) % 2 == 0) ? n : (n - 1);
     int r_max = (s - m_lo) / 2;
     int n_steps = (m_hi - m_lo) / 2 + 1;
 
-    ScaledPoly O_lo, O_hi, E_lo, E_hi, O2_lo, O2_hi, E2_lo, E2_hi;
-    sp_init(&O_lo, o_deg + 1); sp_init(&O_hi, o_deg + 1);
-    sp_init(&E_lo, e_deg + 1); sp_init(&E_hi, e_deg + 1);
+    /* 3a. Rigorous Chernoff upper bound on omitted m outside [m_lo, m_hi] */
+    double eps_m_lo_hi = (m_lo >= 2) ? chernoff_m_tail_hi(n, s, deg, h_hi, log_Hden_lo, m_lo - 2, 0) : 0.0;
+    double eps_m_hi_hi = (m_hi + 2 <= s && m_hi + 2 <= n)
+                         ? chernoff_m_tail_hi(n, s, deg, h_hi, log_Hden_lo, m_hi + 2, 1) : 0.0;
+    fesetround(FE_UPWARD);
+    double eps_m_hi = eps_m_lo_hi + eps_m_hi_hi;
+
+    ScaledPoly O_hi, E_hi, O2_hi, E2_hi;
+    sp_init(&O_hi, o_deg + 1); sp_init(&E_hi, e_deg + 1);
     for (int j = 0; j <= deg; j++) {
-        if (j % 2 == 1) { O_lo.c[j / 2] = h_lo[j]; O_hi.c[j / 2] = h_hi[j]; }
-        else            { E_lo.c[j / 2] = h_lo[j]; E_hi.c[j / 2] = h_hi[j]; }
+        if (j % 2 == 1) O_hi.c[j / 2] = h_hi[j];
+        else            E_hi.c[j / 2] = h_hi[j];
     }
-    sp_init(&O2_lo, 2 * o_deg + 1); sp_init(&O2_hi, 2 * o_deg + 1);
-    sp_init(&E2_lo, 2 * e_deg + 1); sp_init(&E2_hi, 2 * e_deg + 1);
-    sp_mul(&O_lo, &O_lo, &O2_lo, 2 * o_deg + 1, FE_DOWNWARD);
+    sp_init(&O2_hi, 2 * o_deg + 1); sp_init(&E2_hi, 2 * e_deg + 1);
     sp_mul(&O_hi, &O_hi, &O2_hi, 2 * o_deg + 1, FE_UPWARD);
-    sp_mul(&E_lo, &E_lo, &E2_lo, 2 * e_deg + 1, FE_DOWNWARD);
     sp_mul(&E_hi, &E_hi, &E2_hi, 2 * e_deg + 1, FE_UPWARD);
 
-    /* Precompute E^{n - m} for all m in [m_lo, m_hi] by stepping upward from n - m_hi by E^2 */
     int Rlen = r_max + 1;
-    double *E_store_lo = (double *)malloc((size_t)n_steps * (size_t)Rlen * sizeof(double));
     double *E_store_hi = (double *)malloc((size_t)n_steps * (size_t)Rlen * sizeof(double));
-    int64_t *E_sc_lo = (int64_t *)malloc((size_t)n_steps * sizeof(int64_t));
     int64_t *E_sc_hi = (int64_t *)malloc((size_t)n_steps * sizeof(int64_t));
     double *E_tail_hi = (double *)malloc((size_t)n_steps * sizeof(double));
 
-    ScaledPoly Ep_lo, Ep_hi, tmp_lo, tmp_hi;
-    sp_init(&Ep_lo, Rlen); sp_init(&Ep_hi, Rlen);
-    sp_init(&tmp_lo, Rlen); sp_init(&tmp_hi, Rlen);
-    sp_pow(&E_lo, n - m_hi, &Ep_lo, Rlen, FE_DOWNWARD);
+    ScaledPoly Ep_hi, tmp_hi;
+    sp_init(&Ep_hi, Rlen); sp_init(&tmp_hi, Rlen);
     sp_pow(&E_hi, n - m_hi, &Ep_hi, Rlen, FE_UPWARD);
 
     for (int idx = n_steps - 1; idx >= 0; idx--) {
-        memcpy(E_store_lo + (size_t)idx * (size_t)Rlen, Ep_lo.c, (size_t)Rlen * sizeof(double));
         memcpy(E_store_hi + (size_t)idx * (size_t)Rlen, Ep_hi.c, (size_t)Rlen * sizeof(double));
-        E_sc_lo[idx] = Ep_lo.scale2;
         E_sc_hi[idx] = Ep_hi.scale2;
         E_tail_hi[idx] = Ep_hi.tail_sum;
         if (idx > 0) {
-            sp_mul(&Ep_lo, &E2_lo, &tmp_lo, Rlen, FE_DOWNWARD);
-            double *sw = Ep_lo.c; Ep_lo.c = tmp_lo.c; tmp_lo.c = sw; Ep_lo.scale2 = tmp_lo.scale2;
             sp_mul(&Ep_hi, &E2_hi, &tmp_hi, Rlen, FE_UPWARD);
-            sw = Ep_hi.c; Ep_hi.c = tmp_hi.c; tmp_hi.c = sw; Ep_hi.scale2 = tmp_hi.scale2; Ep_hi.tail_sum = tmp_hi.tail_sum;
+            double *sw = Ep_hi.c; Ep_hi.c = tmp_hi.c; tmp_hi.c = sw;
+            Ep_hi.scale2 = tmp_hi.scale2;
+            Ep_hi.tail_sum = tmp_hi.tail_sum;
         }
     }
 
-    /* Step O^m upward from m_lo to m_hi and dot-product with E^{n-m} at degree r = (s - m)/2 */
-    ScaledPoly Op_lo, Op_hi;
-    sp_init(&Op_lo, Rlen); sp_init(&Op_hi, Rlen);
-    sp_pow(&O_lo, m_lo, &Op_lo, Rlen, FE_DOWNWARD);
+    ScaledPoly Op_hi;
+    sp_init(&Op_hi, Rlen);
     sp_pow(&O_hi, m_lo, &Op_hi, Rlen, FE_UPWARD);
 
-    double *pr_t_lo = (double *)calloc((size_t)(n + 1), sizeof(double));
     double *pr_t_hi = (double *)calloc((size_t)(n + 1), sizeof(double));
     for (int idx = 0; idx < n_steps; idx++) {
         int m = m_lo + 2 * idx;
         int r = (s - m) / 2;
-        const double *ec_lo = E_store_lo + (size_t)idx * (size_t)Rlen;
         const double *ec_hi = E_store_hi + (size_t)idx * (size_t)Rlen;
 
-        fesetround(FE_DOWNWARD);
-        double dot_lo = 0.0;
-        for (int k = 0; k <= r; k++) dot_lo += Op_lo.c[k] * ec_lo[r - k];
         fesetround(FE_UPWARD);
         double dot_hi = 0.0;
         for (int k = 0; k <= r; k++) dot_hi += Op_hi.c[k] * ec_hi[r - k];
-        /* Rigorous tail upper bound: ||core||_inf <= 1.0 after sp_renorm_prune */
+        /* Rigorous truncated-ring L1 tail envelope: ||core||_inf <= 1.0 after sp_renorm_prune */
         dot_hi += Op_hi.tail_sum + E_tail_hi[idx] + Op_hi.tail_sum * E_tail_hi[idx];
 
         if (dot_hi > 0.0) {
-            int64_t sc_lo = Op_lo.scale2 + E_sc_lo[idx];
             int64_t sc_hi = Op_hi.scale2 + E_sc_hi[idx];
             double ldot_hi = log_hi(dot_hi);
             fesetround(FE_UPWARD);
             double lp_hi = lcomb_hi(n, m) + ldot_hi
                          + (double)sc_hi * ((sc_hi >= 0) ? ln2_hi : ln2_lo) - log_Hden_lo;
             pr_t_hi[m] = exp_hi(lp_hi);
-            if (dot_lo > 0.0) {
-                double ldot_lo = log_lo(dot_lo);
-                fesetround(FE_DOWNWARD);
-                double lp_lo = lcomb_lo(n, m) + ldot_lo
-                             + (double)sc_lo * ((sc_lo >= 0) ? ln2_lo : ln2_hi) - log_Hden_hi;
-                pr_t_lo[m] = exp_lo(lp_lo);
-            }
         }
         if (idx + 1 < n_steps) {
-            sp_mul(&Op_lo, &O2_lo, &tmp_lo, Rlen, FE_DOWNWARD);
-            double *sw = Op_lo.c; Op_lo.c = tmp_lo.c; tmp_lo.c = sw; Op_lo.scale2 = tmp_lo.scale2;
             sp_mul(&Op_hi, &O2_hi, &tmp_hi, Rlen, FE_UPWARD);
-            sw = Op_hi.c; Op_hi.c = tmp_hi.c; tmp_hi.c = sw; Op_hi.scale2 = tmp_hi.scale2; Op_hi.tail_sum = tmp_hi.tail_sum;
+            double *sw = Op_hi.c; Op_hi.c = tmp_hi.c; tmp_hi.c = sw;
+            Op_hi.scale2 = tmp_hi.scale2;
+            Op_hi.tail_sum = tmp_hi.tail_sum;
         }
     }
 
-    free(E_store_lo); free(E_store_hi); free(E_sc_lo); free(E_sc_hi); free(E_tail_hi);
-    sp_free(&O_lo); sp_free(&O_hi); sp_free(&E_lo); sp_free(&E_hi);
-    sp_free(&O2_lo); sp_free(&O2_hi); sp_free(&E2_lo); sp_free(&E2_hi);
-    sp_free(&Ep_lo); sp_free(&Ep_hi); sp_free(&Op_lo); sp_free(&Op_hi);
-    sp_free(&tmp_lo); sp_free(&tmp_hi);
+    free(E_store_hi); free(E_sc_hi); free(E_tail_hi);
+    sp_free(&O_hi); sp_free(&E_hi); sp_free(&O2_hi); sp_free(&E2_hi);
+    sp_free(&Ep_hi); sp_free(&Op_hi); sp_free(&tmp_hi);
 
-    /* 4. Full-chain outward-rounded propagation (hoisted fesetround: ZERO inner pipeline flushes!) */
-    double *pr_t12_lo = (double *)calloc((size_t)(n + 1), sizeof(double));
+    /* 4. Full-chain outward-rounded propagation with ZERO silent drops */
     double *pr_t12_hi = (double *)calloc((size_t)(n + 1), sizeof(double));
     double *lc_nb_lo = (double *)malloc((size_t)(n + 1) * sizeof(double));
-    double *lc_nb_hi = (double *)malloc((size_t)(n + 1) * sizeof(double));
-    for (int b = m_lo; b <= m_hi; b += 2) { lc_nb_lo[b] = lcomb_lo(n, b); lc_nb_hi[b] = lcomb_hi(n, b); }
+    for (int b = m_lo; b <= m_hi; b += 2) lc_nb_lo[b] = lcomb_lo(n, b);
 
     fesetround(FE_UPWARD);
+    double eps_t12_skip = 0.0;
+    const double exp_m700_hi = exp_hi(-700.0);
+
     for (int a = m_lo; a <= m_hi; a += 2) {
-        double pa = pr_t_hi[a]; if (pa <= 1e-300) continue;
+        double pa = pr_t_hi[a];
+        if (pa <= 1e-300) { eps_t12_skip += pa; continue; }
         for (int b = m_lo; b <= m_hi; b += 2) {
-            double pab = pa * pr_t_hi[b]; if (pab <= 1e-300) continue;
+            double pab = pa * pr_t_hi[b];
+            if (pab <= 1e-300) { eps_t12_skip += pab; continue; }
             double den_lo = lc_nb_lo[b];
             int i_lo = (a + b - n > 0) ? (a + b - n) : 0, i_hi = (a < b) ? a : b;
-            int i_pk = (int)((double)a * (double)b / (double)n);
+            int i_pk = (int)(((int64_t)(a + 1) * (int64_t)(b + 1)) / (int64_t)(n + 2));
+            if (i_pk < i_lo) i_pk = i_lo;
+            if (i_pk > i_hi) i_pk = i_hi;
+
             for (int dir = -1; dir <= 1; dir += 2) {
                 int i = (dir == -1) ? i_pk : (i_pk + 1);
                 while (i >= i_lo && i <= i_hi) {
                     double lpi = lcomb_hi_fast(a, i) + lcomb_hi_fast(n - a, b - i) - den_lo;
-                    if (lpi < -700.0) break;
+                    /* Check exact algebraic hypergeometric monotonicity before any early exit */
+                    int mono_ok = (dir == 1)
+                        ? ((int64_t)(a - i) * (int64_t)(b - i) <= (int64_t)(i + 1) * (int64_t)(n - a - b + i + 1))
+                        : ((int64_t)i * (int64_t)(n - a - b + i) <= (int64_t)(a - i + 1) * (int64_t)(b - i + 1));
+                    if (lpi < -700.0) {
+                        if (mono_ok) {
+                            int rem_cnt = (dir == 1) ? (i_hi - i + 1) : (i - i_lo + 1);
+                            eps_t12_skip += (double)rem_cnt * pab * exp_m700_hi;
+                            break;
+                        } else {
+                            eps_t12_skip += pab * exp_m700_hi;
+                            i += dir;
+                            continue;
+                        }
+                    }
                     double c = pab * exp_hi(lpi);
                     pr_t12_hi[a + b - 2 * i] += c;
-                    if (c <= 1e-305 && abs(i - i_pk) > 30) break;
+                    if (mono_ok && c <= 1e-305 && abs(i - i_pk) > 30) {
+                        int rem_cnt = (dir == 1) ? (i_hi - i) : (i - i_lo);
+                        if (rem_cnt > 0) eps_t12_skip += (double)rem_cnt * c;
+                        break;
+                    }
                     i += dir;
                 }
             }
         }
     }
-    fesetround(FE_DOWNWARD);
-    for (int a = m_lo; a <= m_hi; a += 2) {
-        double pa = pr_t_lo[a]; if (pa <= 1e-300) continue;
-        for (int b = m_lo; b <= m_hi; b += 2) {
-            double pab = pa * pr_t_lo[b]; if (pab <= 1e-300) continue;
-            double den_hi = lc_nb_hi[b];
-            int i_lo = (a + b - n > 0) ? (a + b - n) : 0, i_hi = (a < b) ? a : b;
-            int i_pk = (int)((double)a * (double)b / (double)n);
-            for (int dir = -1; dir <= 1; dir += 2) {
-                int i = (dir == -1) ? i_pk : (i_pk + 1);
-                while (i >= i_lo && i <= i_hi) {
-                    double lpi = lcomb_lo_fast(a, i) + lcomb_lo_fast(n - a, b - i) - den_hi;
-                    if (lpi < -700.0) break;
-                    double c = pab * exp_lo(lpi);
-                    pr_t12_lo[a + b - 2 * i] += c;
-                    if (c <= 1e-305 && abs(i - i_pk) > 30) break;
-                    i += dir;
-                }
-            }
-        }
-    }
-    free(lc_nb_lo); free(lc_nb_hi);
+    free(lc_nb_lo);
 
-    double *pr_ep_lo = (double *)calloc((size_t)(n + 1), sizeof(double));
+    /* Stage 4b: add e (weight we) */
     double *pr_ep_hi = (double *)calloc((size_t)(n + 1), sizeof(double));
-    double lc_we_lo = lcomb_lo(n, we), lc_we_hi = lcomb_hi(n, we);
+    double lc_we_lo = lcomb_lo(n, we);
     fesetround(FE_UPWARD);
+    double eps_ep_skip = 0.0;
     for (int a = 0; a <= n; a++) {
-        double pa = pr_t12_hi[a]; if (pa <= 1e-300) continue;
+        double pa = pr_t12_hi[a];
+        if (pa <= 1e-300) { eps_ep_skip += pa; continue; }
         int i_lo = (a + we - n > 0) ? (a + we - n) : 0, i_hi = (a < we) ? a : we;
         for (int i = i_lo; i <= i_hi; i++) {
             double lpi = lcomb_hi_fast(a, i) + lcomb_hi_fast(n - a, we - i) - lc_we_lo;
-            if (lpi < -700.0) continue;
+            if (lpi < -700.0) { eps_ep_skip += pa * exp_m700_hi; continue; }
             pr_ep_hi[a + we - 2 * i] += pa * exp_hi(lpi);
         }
     }
-    fesetround(FE_DOWNWARD);
-    for (int a = 0; a <= n; a++) {
-        double pa = pr_t12_lo[a]; if (pa <= 1e-300) continue;
-        int i_lo = (a + we - n > 0) ? (a + we - n) : 0, i_hi = (a < we) ? a : we;
-        for (int i = i_lo; i <= i_hi; i++) {
-            double lpi = lcomb_lo_fast(a, i) + lcomb_lo_fast(n - a, we - i) - lc_we_hi;
-            if (lpi < -700.0) continue;
-            pr_ep_lo[a + we - 2 * i] += pa * exp_lo(lpi);
-        }
-    }
 
+    /* Stage 4c: truncate n -> N = n1 * B */
     int ell = n - N;
-    double *pr_tr_lo = (double *)calloc((size_t)(N + 1), sizeof(double));
     double *pr_tr_hi = (double *)calloc((size_t)(N + 1), sizeof(double));
+    fesetround(FE_UPWARD);
+    double eps_tr_skip = 0.0;
     for (int W = 0; W <= n; W++) {
-        if (pr_ep_hi[W] <= 1e-300) continue;
-        double lc_W_lo = lcomb_lo(n, W), lc_W_hi = lcomb_hi(n, W);
-        int u_lo = (W - ell > 0) ? (W - ell) : 0, u_hi = (W < N) ? W : N;
+        double pw = pr_ep_hi[W];
+        if (pw <= 1e-300) { eps_tr_skip += pw; continue; }
+        double lc_W_lo = lcomb_lo(n, W);
         fesetround(FE_UPWARD);
+        int u_lo = (W - ell > 0) ? (W - ell) : 0, u_hi = (W < N) ? W : N;
         for (int u = u_lo; u <= u_hi; u++) {
             double lpu = lcomb_hi_fast(N, u) + lcomb_hi_fast(ell, W - u) - lc_W_lo;
-            if (lpu < -700.0) continue;
-            pr_tr_hi[u] += pr_ep_hi[W] * exp_hi(lpu);
-        }
-        if (pr_ep_lo[W] > 0.0) {
-            fesetround(FE_DOWNWARD);
-            for (int u = u_lo; u <= u_hi; u++) {
-                double lpu = lcomb_lo_fast(N, u) + lcomb_lo_fast(ell, W - u) - lc_W_hi;
-                if (lpu < -700.0) continue;
-                pr_tr_lo[u] += pr_ep_lo[W] * exp_lo(lpu);
-            }
+            if (lpu < -700.0) { eps_tr_skip += pw * exp_m700_hi; continue; }
+            pr_tr_hi[u] += pw * exp_hi(lpu);
         }
     }
 
-    /* Certified mass check & explicit missing-mass guard */
-    fesetround(FE_DOWNWARD);
-    double sum_tr_lo = 0.0;
-    for (int u = 0; u <= N; u++) sum_tr_lo += pr_tr_lo[u];
+    /* Total certified omitted probability mass across the entire outer error-weight chain */
     fesetround(FE_UPWARD);
+    double eps_chain_hi = 2.0 * eps_m_hi + eps_t12_skip + eps_ep_skip + eps_tr_skip;
     double sum_tr_hi = 0.0;
     for (int u = 0; u <= N; u++) sum_tr_hi += pr_tr_hi[u];
-    double missing_hi = (sum_tr_lo < 1.0) ? (1.0 - sum_tr_lo) : 0.0;
+    assert(sum_tr_hi + eps_chain_hi >= 1.0);
 
-    /* 5. Certified inner-code convolution A(X)^r (1+X)^(N-rB) / C(N, u) under FE_UPWARD */
+    /* 5. Certified inner-code convolution A(X)^r (1+X)^(N-rB) / C(N, u) with ZERO silent truncation */
     double log_A_hi[700];
     compute_mds_A_hi(B, d, log_A_hi);
     double lp_hi = log_hi(p_ref), lq_hi = log_hi(1.0 - p_ref);
@@ -497,7 +547,7 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
     double *a_hi = (double *)calloc((size_t)(B + 1), sizeof(double));
     fesetround(FE_UPWARD);
     for (int j = 0; j <= B; j++) {
-        if (log_A_hi[j] > -1e200) a_hi[j] = exp_hi(log_A_hi[j] + j * lp_hi + (B - j) * lq_hi);
+        if (log_A_hi[j] > -1e200) a_hi[j] = exp_hi(log_A_hi[j] + (double)j * lp_hi + (double)(B - j) * lq_hi);
     }
 
     int max_deg = r_thr * B;
@@ -518,56 +568,102 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
         double *tmp = cur; cur = nxt; nxt = tmp;
     }
 
+    /* Precompute log_cur_hi[k] (under FE_UPWARD, positive*positive >= DBL_TRUE_MIN, never 0) */
+    double *log_cur_hi = (double *)malloc((size_t)(max_deg + 1) * sizeof(double));
+    for (int k = 0; k <= max_deg; k++) log_cur_hi[k] = (cur[k] > 0.0) ? log_hi(cur[k]) : -1e300;
+
+    /* Precompute log_bin_rem_hi[j] for ALL j = 0..rem (ZERO lb_hi > -700 cutoff!) */
     int rem = N - r_thr * B;
     double log_cn1r_hi = lcomb_hi(n1, r_thr);
-    double *bin_rem_hi = (double *)calloc((size_t)(rem + 1), sizeof(double));
+    double *log_bin_rem_hi = (double *)malloc((size_t)(rem + 1) * sizeof(double));
     fesetround(FE_UPWARD);
     for (int j = 0; j <= rem; j++) {
-        double lb_hi = lg_hi[rem] - lg_lo[j] - lg_lo[rem - j] + j * lp_hi + (rem - j) * lq_hi;
-        if (lb_hi > -700.0) bin_rem_hi[j] = exp_hi(lb_hi);
+        log_bin_rem_hi[j] = lg_hi[rem] - lg_lo[j] - lg_lo[rem - j]
+                          + (double)j * lp_hi + (double)(rem - j) * lq_hi;
     }
-    double *log_bin_N_lo = (double *)calloc((size_t)(N + 1), sizeof(double));
+    double *log_bin_N_lo = (double *)malloc((size_t)(N + 1) * sizeof(double));
     fesetround(FE_DOWNWARD);
     for (int u = 0; u <= N; u++) {
-        log_bin_N_lo[u] = lg_lo[N] - lg_hi[u] - lg_hi[N - u] + u * lp_lo + (N - u) * lq_lo;
+        log_bin_N_lo[u] = lg_lo[N] - lg_hi[u] - lg_hi[N - u]
+                        + (double)u * lp_lo + (double)(N - u) * lq_lo;
     }
 
+    /* Rigorous log-sum-exp inner-code bound for every u with pr_tr_hi[u] > 0 */
+    const double exp_m40_hi = exp_hi(-40.0);
     fesetround(FE_UPWARD);
     double mds_main_hi = 0.0;
     for (int u = 0; u <= N; u++) {
-        if (pr_tr_hi[u] <= 0.0) continue;
-        double sum_u_hi = 0.0;
+        double pu = pr_tr_hi[u];
+        if (pu <= 0.0) continue;
         int k_lo = (cur_lo > u - rem) ? cur_lo : (u - rem);
         int k_hi = (cur_hi < u) ? cur_hi : u;
+        if (k_lo > k_hi) continue;
+
+        double max_lt = -1e300;
         for (int k = k_lo; k <= k_hi; k++) {
-            if (cur[k] != 0.0) sum_u_hi += cur[k] * bin_rem_hi[u - k];
+            if (cur[k] == 0.0) continue;
+            double lt = log_cur_hi[k] + log_bin_rem_hi[u - k];
+            if (lt > max_lt) max_lt = lt;
         }
-        if (sum_u_hi <= 0.0) continue;
-        double ls_hi = log_hi(sum_u_hi);
-        fesetround(FE_UPWARD);
-        double ratio_u_hi = exp_hi(log_cn1r_hi + ls_hi - log_bin_N_lo[u]);
-        if (ratio_u_hi > 1.0) ratio_u_hi = 1.0;
-        mds_main_hi += pr_tr_hi[u] * ratio_u_hi;
+        if (max_lt <= -1e200) continue;
+
+        double base_hi = log_cn1r_hi + max_lt - log_bin_N_lo[u];
+        double ratio_u_hi;
+        if (base_hi >= 0.0) {
+            ratio_u_hi = 1.0;
+        } else {
+            double s_hi = 0.0;
+            int n_small = 0;
+            for (int k = k_lo; k <= k_hi; k++) {
+                if (cur[k] == 0.0) continue;
+                double diff = (log_cur_hi[k] + log_bin_rem_hi[u - k]) - max_lt;
+                if (diff >= -40.0) s_hi += exp_hi(diff);
+                else n_small++;
+            }
+            if (n_small > 0) s_hi += (double)n_small * exp_m40_hi;
+            double ls_hi = log_hi(s_hi);
+            fesetround(FE_UPWARD);
+            double log_ratio_hi = base_hi + ls_hi;
+            ratio_u_hi = (log_ratio_hi >= 0.0) ? 1.0 : exp_hi(log_ratio_hi);
+            if (ratio_u_hi > 1.0) ratio_u_hi = 1.0;
+        }
+        mds_main_hi += pu * ratio_u_hi;
     }
 
-    double log2_main_hi = log_hi(mds_main_hi) / ln2_lo;
+    /* 6. Final certified total DFR upper bound: mds_main_hi + eps_chain_hi (FE_UPWARD) */
+    fesetround(FE_UPWARD);
+    double dfr_total_hi = mds_main_hi + eps_chain_hi;
+    assert(isfinite(dfr_total_hi) && dfr_total_hi > 0.0);
+
+    double ldfr_hi = log_hi(dfr_total_hi);
+    fesetround(FE_UPWARD);
+    /* P0-07 fix: for negative numerator, divide by ln2_hi to obtain a valid UPPER bound! */
+    double log2_total_hi = (ldfr_hi < 0.0) ? (ldfr_hi / ln2_hi) : (ldfr_hi / ln2_lo);
+    double log2_ceil4 = ceil(log2_total_hi * 10000.0) / 10000.0;
+    assert(log2_ceil4 >= log2_total_hi);
+
+    double lmain_hi = log_hi(mds_main_hi);
+    fesetround(FE_UPWARD);
+    double log2_main_hi = (lmain_hi < 0.0) ? (lmain_hi / ln2_hi) : (lmain_hi / ln2_lo);
+
     fesetround(FE_TONEAREST);
-    printf("%-6s (n=%5d, w=%3d, wr=%3d): Full-Chain Interval log2(DFR_main) <= %.4f | sum_tr in [%.12f, %.12f] | missing_hi = %.3e\n",
-           name, n, w, wr, log2_main_hi, sum_tr_lo, sum_tr_hi, missing_hi);
+    printf("%-6s (n=%5d, w=%3d, wr=%3d, target=-%d): log2(DFR_total) <= %.4f [hex %a]\n",
+           name, n, w, wr, target_bits, log2_ceil4, log2_total_hi);
+    printf("       DFR_main_hi=%.6e (log2<=%.4f) | eps_m_chernoff=%.3e | eps_chain_hi=%.3e | sum_tr_hi=%.12f\n",
+           mds_main_hi, log2_main_hi, eps_m_hi, eps_chain_hi, sum_tr_hi);
     fflush(stdout);
 
-    free(a_hi); free(cur); free(nxt); free(bin_rem_hi); free(log_bin_N_lo);
-    free(pr_t_lo); free(pr_t_hi); free(pr_t12_lo); free(pr_t12_hi);
-    free(pr_ep_lo); free(pr_ep_hi); free(pr_tr_lo); free(pr_tr_hi);
+    free(a_hi); free(cur); free(nxt); free(log_cur_hi); free(log_bin_rem_hi); free(log_bin_N_lo);
+    free(pr_t_hi); free(pr_t12_hi); free(pr_ep_hi); free(pr_tr_hi);
 }
 
 int main(void) {
     printf("====================================================================================================================\n");
-    printf("Boss #1: Full-Chain Outward-Rounded Interval Certificate (ZERO Fourier Grid, 2-ULP libm Guard, Missing-Mass Audit)\n");
+    printf("Boss #1 (Red-Team Hardened v2): Full-Chain Interval Certificate (ZERO Fourier, Chernoff Tail, Log-Space Inner)\n");
     printf("====================================================================================================================\n");
-    certify_full_instance("HQC-1", 17669, 46, 16, 384, 192,  67,  76,  76, 0.3449351135, 350);
-    certify_full_instance("HQC-3", 35851, 56, 17, 640, 320, 101, 114, 114, 0.3635655854, 480);
-    certify_full_instance("HQC-5", 57637, 90, 30, 640, 320, 132, 150, 150, 0.3749734313, 620);
+    certify_full_instance("HQC-1", 17669, 46, 16, 384, 192,  67,  76,  76, 0.3449351135,  520, 127);
+    certify_full_instance("HQC-3", 35851, 56, 17, 640, 320, 101, 114, 114, 0.3635655854,  880, 192);
+    certify_full_instance("HQC-5", 57637, 90, 30, 640, 320, 132, 150, 150, 0.3749734313, 1280, 256);
     printf("====================================================================================================================\n");
     return 0;
 }
