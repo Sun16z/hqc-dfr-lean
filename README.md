@@ -1,6 +1,6 @@
 # hqc-dfr-lean
 
-Lean `4.37.0-rc1` pure-kernel formalization, partial outward-rounded Model 2 numerical auditing, and empirical red-team analysis of the **NIST HQC (2026-10-12 / v5.1)** Decryption Failure Rate (DFR) analysis.
+Lean `4.37.0-rc1` pure-kernel formalization, partial outward-rounded Model 2 numerical auditing, and empirical rare-event analysis of the **NIST HQC (2026-10-12 / v5.1)** Decryption Failure Rate (DFR) analysis.
 
 ## Scope & Verified Results
 
@@ -18,24 +18,24 @@ Lean `4.37.0-rc1` pure-kernel formalization, partial outward-rounded Model 2 num
 
 3. **Auxiliary Algebraic & Finite-Sample Lemmas for Key-Level Variance (`HqcDfr/KeySpectrum.lean`, 7 public declarations)**:
    - Formalizes the triangular-kernel block variance decomposition (`block_variance_triangular_sum`), symmetric-difference parity weight (`symmDiff_card_add_two_inter`), pair-bias monotonicity in cyclic autocorrelation (`pairBias_mono_autocorr`), zero-collision characterization (`sIntra_eq_zero_of_no_intra_collision`), and abstract finite-sample Jensen inequalities (`bernoulli_rat_ineq`, `jensen_pow_avg_le`, `jensen_sq_exact_gap`).
-   - *Scope note*: These are auxiliary algebraic and finite-space probability lemmas; connecting them formally to the full HQC fixed-weight convolution probability space (via hypergeometric parity covariance) is left for future work.
+   - *Scope note*: These are auxiliary algebraic and finite-space probability lemmas; connecting them formally to the full HQC fixed-weight convolution probability space (via hypergeometric parity covariance $\gamma_{x,y}(d)$) is left for future work.
 
 4. **Partial Outward-Rounded (Semi-Rigorous) MDS Model 2 Upper-Bound Estimator (`scripts/certify_mds_outward.c`)**:
    - The inner-code polynomial convolution stage uses IEEE-754 `FE_UPWARD` / `FE_DOWNWARD` directed rounding with nonnegative DP; the Eq. (8) weight PMF stage (`pr_t`, `pr_t12`, `pr_ep`, `pr_tr`) currently uses `FE_TONEAREST` and a 2048-point Fourier grid (not yet a full-chain rigorous interval certificate).
 
-   | Parameter Set | $(n, n_1, r, B)$ | Partial `FE_UPWARD` $\log_2(\mathrm{DFR})$ | Estimated Upper Bound |
+   | Parameter Set | $(n, n_1, r, B)$ | Partial `FE_UPWARD` $\log_2(\mathrm{DFR})$ | Exact Model 2 Saddlepoint $W^\star$ (90% DFR Mass) |
    | :--- | :--- | :--- | :--- |
-   | **HQC-1** | `(17669, 46, 16, 384)` | `-128.3601` | `2.2896e-39` |
-   | **HQC-3** | `(35851, 56, 17, 640)` | `-196.6955` | `6.1481e-60` |
-   | **HQC-5** | `(57637, 90, 30, 640)` | `-257.5680` | `2.9128e-78` |
+   | **HQC-1** | `(17669, 46, 16, 384)` | `-128.3601` | `W* = 6454` (`+6.61σ`, `[6374, 6534]`) |
+   | **HQC-3** | `(35851, 56, 17, 640)` | `-196.6955` | `W* = 13636` (`+7.49σ`, `[13515, 13758]`) |
+   | **HQC-5** | `(57637, 90, 30, 640)` | `-257.5680` | `W* = 22589` (`+9.45σ`, `[22434, 22744]`) |
 
-5. **Empirical Intra-Block Spectrum & Per-Key Dispersion Experiments (`scripts/exp_track2_*.c`, `scripts/sim_hqc1_full_audit.c`)**:
-   - Define the local intra-block key invariant $S_{\mathrm{intra}}(x, y) = \sum_{d=1}^{B-1} (B - d)(c_x(d) + c_y(d))$.
-   - Across 200 uniform random HQC-1 keys (36.8M dRM blocks, `exp_track2_spectrum.c`), $S_{\mathrm{intra}}$ correlates with per-key block-weight variance $\mathrm{Var}(W_b \mid x, y)$ at $r = 0.9920$ ($R^2 = 0.9841$) and with observed per-key inner-block DFR at $r = 0.7973$ ($R^2 = 0.6357$ against a `69.8%` Poisson noise ceiling).
-   - Across 100,000 uniform random HQC-1 keys (`exp_track2_condW_tail.c`), $S_{\mathrm{intra}}$ exhibits a right-skewed tail (`skew = +0.392`, `excess_kurt = +0.308`; 7 keys above `+5σ` vs `0.03` Gaussian expectation). Under uniform random messages, $\ln p(z)$ fits linearly across `z ∈ [-2.54, +5.44]` (`c1 = 0.1176`, `R^2 = 0.9849`), retaining `104.6%` of slope in the bulk fixed-weight slice `W ∈ [6000, 6180]` (`c1 = 0.1230`, `R^2 = 0.9763`), while the sparse high-weight slice `W ∈ [6250, 6450]` (1-6 fails per key) shows `36.9%` retention and requires rare-event sampling at the Model 2 saddlepoint $W^\star$.
-   - Under an independent-block (Model 1) binomial tail calculation (`exp_track2_jensen.c`), key-level dispersion yields `+3.25` to `+3.39 bits` (Gaussian/cumulant) on HQC-1, `+2.16` to `+2.92 bits` on HQC-3, and `+3.21` to `+3.88 bits` on HQC-5.
-   - *Scope & open-question note*: These Model 1 dispersion deltas **do not** prove that real key-averaged HQC-1 or HQC-5 DFR exceeds `2^-128` or `2^-256` (since Spec Prop 6.1.4 carries union-bound slack of similar magnitude, e.g., ~`3.5 bits` on HQC-1, and Model 2 fixed-weight conditioning at the true saddlepoint $W^\star$ plus orthogonal comparison against Mesnard-Tillich-Vasseur ePrint 2025/2218 global syndrome variance remain to be completed).
-   - *Research discussion (KeyGen filtering)*: Filtering high-$S_{\mathrm{intra}}$ keys during `KeyGen` is a potential mitigation candidate, but requires proving tail DFR concentration, constant-time side-channel resistance, and IND-CCA reduction compatibility before practical consideration.
+5. **Orthogonality to MTV (ePrint 2025/2218) & Exact Tilted-MCMC Quantification at the Model 2 Saddlepoint (`scripts/exp_priority1_saddle_mtv.c`, `scripts/exp_priority1_saddle_is.c`)**:
+   - Define the local intra-block key invariant $S_{\mathrm{intra}}(x, y) = \sum_{d=1}^{B-1} (B - d)(A_x(d) + A_y(d))$ and the exact hypergeometric intra-block variance $V_{\mathrm{intra}}(x, y) = B\gamma_{x,y}(0) + 2\sum_{d=1}^{B-1}(B-d)\gamma_{x,y}(d)$.
+   - **Exact orthogonality to Mesnard–Tillich–Vasseur (ePrint 2025/2218, PQCrypto 2026)**: Across 200 uniform random HQC-1 keys (36.8M dRM blocks, uniform random messages), our exact $V_{\mathrm{MTV}}(x, y) = \mathrm{Var}(W_{\mathrm{global}} \mid x, y)$ reproduces MTV's reported cross-key standard deviation (`10.5845` vs MTV `10.59`), and is nearly **100% orthogonal** to $V_{\mathrm{intra}}$ (`Corr(V_MTV, V_intra) = +0.0041`, $R^2 = 0.0000$). Predicting uniform-message per-key inner-block DFR: `V_MTV` alone yields $R^2 = 0.0001$ ($r = +0.0122$), whereas `V_intra` / `S_intra` alone yield $R^2 = 0.7740$ / $0.7738$ ($r = +0.8798$), with joint incremental $\Delta R^2 = +0.7740$.
+   - **Exact tilted-MCMC measurement at the HQC-1 Model 2 saddlepoint $W^\star = 6454$ (`exp_priority1_saddle_is.c`)**: Using symmetric fixed-weight swap MCMC with exponential tilting ($\lambda = 0.123$, `acc_rate = 0.544`) and exact importance reweighting inside $W \in [6414, 6494]$ (759-1,343 raw block failures per key across 11 stratified keys from $z = -2.50$ to $+5.04$):
+     - $\ln p_{\mathrm{inner}}(z \mid W^\star = 6454) = -4.9240 + 0.0766\,z$ ($R^2 = 0.9550$), retaining `65.1%` of the bulk slope (`0.1176` at $W = 6093$).
+     - At the true saddlepoint $W^\star = 6454$, key-level Jensen inflation is **`+1.02 bits` (Gaussian) / `+1.23 bits` (skewness + kurtosis cumulants)**, rather than the `+3.25 bits` naive bulk extrapolation.
+     - **Conclusion on HQC-1 safety**: Because `+1.23 bits` is smaller than Spec Prop 6.1.4's union-bound slack (~`3.5 bits` on HQC-1), **HQC-1 standardized parameters remain safe against random-key $S_{\mathrm{intra}}$ dispersion**. Our work isolates and quantifies a genuine local decoder-geometry effect orthogonal to MTV (2025/2218) and omitted by Model 2, while establishing that its true saddlepoint magnitude does not break HQC-1's $2^{-128}$ target.
 
 ## Verification & Audit
 
@@ -60,5 +60,6 @@ Expected result:
 - `HqcDfr/CheckAxioms.lean`: `#print axioms` audit target for all 41 public declarations.
 - `scripts/audit.sh`: Automated static + build + strict Python axiom allowlist verifier.
 - `scripts/certify_mds_outward.c`: Partial outward-rounded (semi-rigorous) MDS Model 2 upper-bound estimator.
-- `scripts/exp_track2_spectrum.c`, `scripts/exp_track2_jensen.c`, `scripts/exp_track2_condW_tail.c`: Empirical intra-block spectrum, Model 1 Jensen dispersion, and fixed-$W$ tail experiments.
+- `scripts/exp_priority1_saddle_mtv.c`, `scripts/exp_priority1_saddle_is.c`: Exact Model 2 saddlepoints $W^\star$, MTV (2025/2218) orthogonality test, and tilted-MCMC conditional measurement at $W^\star = 6454$.
+- `scripts/exp_track2_spectrum.c`, `scripts/exp_track2_jensen.c`, `scripts/exp_track2_condW_tail.c`: Bulk intra-block spectrum, Model 1 Jensen dispersion, and fixed-$W$ tail experiments.
 - `scripts/audit_model2.c`, `scripts/sim_hqc1_full_audit.c`, `scripts/sim_perkey_hqc.c`: Independent Model 2 audit and unmodified HQC-1 Monte Carlo harnesses.

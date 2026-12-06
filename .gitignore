@@ -8,5 +8,7 @@ scripts/sim_perkey_hqc
 scripts/exp_track2_spectrum
 scripts/exp_track2_jensen
 scripts/exp_track2_condW_tail
+scripts/exp_priority1_saddle_mtv
+scripts/exp_priority1_saddle_is
 docs/hqc_specifications_2026_10_12.pdf
 docs/sec6_1_extract.txt
