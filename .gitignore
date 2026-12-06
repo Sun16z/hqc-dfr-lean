@@ -5,5 +5,8 @@ scripts/audit_model2
 scripts/certify_mds_outward
 scripts/sim_hqc1_full_audit
 scripts/sim_perkey_hqc
+scripts/exp_track2_spectrum
+scripts/exp_track2_jensen
+scripts/exp_track2_condW_tail
 docs/hqc_specifications_2026_10_12.pdf
 docs/sec6_1_extract.txt
