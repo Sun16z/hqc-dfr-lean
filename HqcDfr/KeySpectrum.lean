@@ -320,7 +320,9 @@ private lemma sum_walshSign_range (k i : ℕ) :
       change (if i % 2 = 1 ∧ (2 * q) % 2 = 1 then (-1 : ℤ) else 1) * walshSign k (i / 2) ((2 * q) / 2) +
              (if i % 2 = 1 ∧ (2 * q + 1) % 2 = 1 then (-1 : ℤ) else 1) * walshSign k (i / 2) ((2 * q + 1) / 2) = _
       rw [heven, hodd, hdiv0, hdiv1]
-      by_cases hi : i % 2 = 1 <;> simp [hi] <;> ring
+      by_cases hi : i % 2 = 1
+      · simp [hi]
+      · simp [hi]; ring
     rw [Finset.sum_congr rfl hpair, ← Finset.mul_sum, ih (i / 2)]
     by_cases hi : i % 2 = 1
     · have hmod : i % (2 * 2 ^ k) ≠ 0 := by
@@ -397,6 +399,65 @@ theorem odd_rep_walsh_nonzero_of_h0_zero (k r : ℕ) (hodd : r % 2 = 1) (u : ℕ
   intro h0
   rw [h0] at hne
   exact hne hh0
+
+private lemma xor_div_two (a b : ℕ) : (a ^^^ b) / 2 = (a / 2) ^^^ (b / 2) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [← Nat.shiftRight_eq_div_pow a 1, ← Nat.shiftRight_eq_div_pow b 1,
+      ← Nat.shiftRight_eq_div_pow (a ^^^ b) 1]
+  simp [Nat.testBit_shiftRight, Nat.testBit_xor]
+
+private lemma xor_ne_self_of_ne_zero {a b : ℕ} (hb : b ≠ 0) : a ^^^ b ≠ a := by
+  intro h
+  have h1 : a ^^^ (a ^^^ b) = a ^^^ a := congrArg (a ^^^ ·) h
+  rw [← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor] at h1
+  exact hb h1
+
+/-- **Core 1-WHT Tie-Breaking Bit Characterization (`m < m ⊕ j ↔ bit_k(m) = 0`)**:
+For any `m, j, k : ℕ` where `k` is the most significant set bit of `j` (`2^k ≤ j < 2^(k+1)`),
+`m < m ^^^ j` holds if and only if bit `k` of `m` is `0` (`(m / 2^k) % 2 = 0`).
+This is the exact algebraic core of the uniform-message tie-breaking probability `1 - 2^{-|H|}`. -/
+theorem lt_xor_iff_bit_zero (m j k : ℕ) (hlo : 2 ^ k ≤ j) (hhi : j < 2 ^ (k + 1)) :
+    m < (m ^^^ j) ↔ (m / 2 ^ k) % 2 = 0 := by
+  induction k generalizing m j with
+  | zero =>
+    have hj1 : j = 1 := by simp at hlo hhi; omega
+    subst hj1
+    have hdiv : (m ^^^ 1) / 2 = m / 2 := by rw [xor_div_two]; simp
+    have h0 : (m ^^^ 1).testBit 0 = !(m.testBit 0) := by
+      rw [Nat.testBit_xor]
+      simp
+    rw [Nat.testBit_zero, Nat.testBit_zero] at h0
+    have hmod : (m ^^^ 1) % 2 = 1 - m % 2 := by
+      rcases Nat.mod_two_eq_zero_or_one m with hm | hm <;>
+      rcases Nat.mod_two_eq_zero_or_one (m ^^^ 1) with hx | hx <;>
+      simp [hm, hx] at h0 ⊢
+    have hm_dec : m = 2 * (m / 2) + m % 2 := by omega
+    have hx_dec : m ^^^ 1 = 2 * ((m ^^^ 1) / 2) + (m ^^^ 1) % 2 := by omega
+    simp only [pow_zero, Nat.div_one]
+    omega
+  | succ k ih =>
+    have hlo' : 2 ^ k ≤ j / 2 := by
+      have h2 : 2 ^ (k + 1) = 2 * 2 ^ k := by ring
+      omega
+    have hhi' : j / 2 < 2 ^ (k + 1) := by
+      have h2 : 2 ^ (k + 2) = 2 * 2 ^ (k + 1) := by ring
+      omega
+    have hne0 : j / 2 ≠ 0 := by
+      have hpos : 0 < 2 ^ k := by positivity
+      omega
+    have hdiv_ne : (m / 2) ^^^ (j / 2) ≠ m / 2 := xor_ne_self_of_ne_zero hne0
+    have hdiv_eq : (m ^^^ j) / 2 = (m / 2) ^^^ (j / 2) := xor_div_two m j
+    have hm_dec : m = 2 * (m / 2) + m % 2 := by omega
+    have hx_dec : m ^^^ j = 2 * ((m ^^^ j) / 2) + (m ^^^ j) % 2 := by omega
+    have hm2 : m % 2 < 2 := Nat.mod_lt m (by decide)
+    have hx2 : (m ^^^ j) % 2 < 2 := Nat.mod_lt _ (by decide)
+    have hlt_iff : m < (m ^^^ j) ↔ m / 2 < (m / 2) ^^^ (j / 2) := by
+      rw [hdiv_eq] at hx_dec
+      omega
+    have hpow_div : (m / 2) / 2 ^ k = m / 2 ^ (k + 1) := by
+      rw [Nat.div_div_eq_div_mul, mul_comm, ← pow_succ]
+    rw [hlt_iff, ih (m / 2) (j / 2) hlo' hhi', hpow_div]
 
 -- ===========================================================================
 -- 5. Exact Finite-Sample Key-Level Jensen Inequality for Outer DFR

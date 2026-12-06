@@ -45,6 +45,7 @@ import HqcDfr.KeySpectrum
 #print axioms HqcDfr.sIntra_eq_zero_of_no_intra_collision
 #print axioms HqcDfr.odd_rep_walsh_nonzero
 #print axioms HqcDfr.odd_rep_walsh_nonzero_of_h0_zero
+#print axioms HqcDfr.lt_xor_iff_bit_zero
 #print axioms HqcDfr.bernoulli_rat_ineq
 #print axioms HqcDfr.jensen_pow_avg_le
 #print axioms HqcDfr.jensen_sq_exact_gap

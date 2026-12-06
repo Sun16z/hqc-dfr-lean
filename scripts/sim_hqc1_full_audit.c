@@ -57,35 +57,39 @@ static void sample_fixed_weight(rng_t *rng, uint16_t *out, int weight, uint8_t *
 }
 
 static inline int drm_decode_block_fails(const uint8_t *e_blk, uint8_t msg_byte) {
-    int16_t f[RM_LEN];
+    int32_t h[RM_LEN];
     uint8_t lin = msg_byte & 127;
     uint8_t neg = (msg_byte >> 7) & 1;
 
+    /* Exact HQC v5.1 Spec pp. 34-37: MSB-first byte bit order (p = i ^ 7) + ExpandAndSum */
     for (int i = 0; i < RM_LEN; i++) {
+        int p = i ^ 7;
         uint8_t cbit = (__builtin_parity((unsigned)(i & lin)) ^ neg) & 1;
-        int sum_bits = (e_blk[i] ^ cbit) + (e_blk[i + 128] ^ cbit) + (e_blk[i + 256] ^ cbit);
-        f[i] = (int16_t)(3 - 2 * sum_bits);
+        h[i] = (int32_t)((e_blk[p] ^ cbit) + (e_blk[p + 128] ^ cbit) + (e_blk[p + 256] ^ cbit));
     }
 
-    for (int len = 1; len < RM_LEN; len <<= 1) {
-        for (int i = 0; i < RM_LEN; i += (len << 1)) {
-            for (int j = 0; j < len; j++) {
-                int16_t u = f[i + j], v = f[i + j + len];
-                f[i + j] = u + v; f[i + j + len] = u - v;
-            }
+    /* 7-stage Hadamard transform matching Spec p. 36 */
+    for (int step = 0; step < 7; step++) {
+        int32_t tmp[RM_LEN];
+        for (int i = 0; i < 64; i++) {
+            int32_t a = h[2 * i], b = h[2 * i + 1];
+            tmp[i] = a + b;
+            tmp[64 + i] = a - b;
         }
+        memcpy(h, tmp, sizeof(h));
     }
+    h[0] -= 192;
 
-    int16_t best_val = -32768;
+    /* Exact first-peak tie-breaking: strict '>' over i = 0..127, positive peak sets bit 7 (0x80) */
     int best_idx = 0;
-    for (int i = 0; i < RM_LEN; i++) {
-        if (f[i] > best_val) { best_val = f[i]; best_idx = i; }
+    int32_t best_val = h[0];
+    int32_t best_abs = best_val < 0 ? -best_val : best_val;
+    for (int i = 1; i < RM_LEN; i++) {
+        int32_t av = h[i] < 0 ? -h[i] : h[i];
+        if (av > best_abs) { best_abs = av; best_idx = i; best_val = h[i]; }
     }
-    for (int i = 0; i < RM_LEN; i++) {
-        int16_t v = (int16_t)(-f[i]);
-        if (v > best_val) { best_val = v; best_idx = i + 128; }
-    }
-    return (best_idx != (int)msg_byte);
+    int decoded = best_idx | (best_val > 0 ? 128 : 0);
+    return (decoded != (int)msg_byte);
 }
 
 typedef struct {

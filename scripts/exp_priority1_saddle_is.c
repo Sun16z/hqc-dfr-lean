@@ -1,17 +1,19 @@
 /*
- * Priority 1B (Round 4 Final per Reviewer #2 Third-Round Audit):
+ * Priority 1B (Round 5 ePrint-Ready Final):
  * Per-W Tilted Metropolis MCMC at W = 6454 (HQC-1) with:
  *  - Unbiased bounded-integer sampling & deterministic per-replicate PRNG seeding
  *  - Fail-fast slot completeness (has_key) & strict zero-duplicate assertion
  *  - Rao-Blackwellized 1-WHT exact uniform-message failure probability q_i(e_i) = 1 - 2^{-|H|}
  *  - Zero-inclusive log-link quasi-likelihood (Newton-IRLS with pivot check) for ALL THREE
  *    joint failure moments Q1, Q2, Q3 (eliminating zero-truncation selection bias!)
- *  - Paired contrasts (c2 - 2*c1, c3 - 3*c1) with 95% Student-t CIs across 5 independent replicates
+ *  - Cross-key Leave-One-Key-Out (LOO) Jackknife SEs alongside within-key MCMC replicate SEs
+ *    (avoiding cross-key pseudo-replication in c1/c2/c3 and MGF uncertainty propagation)
  *  - Per-block marginal failure tracking sum_q_blk[46] for exact inhomogeneous independence
- *    baseline sum_{i<j} p_i p_j alongside sub-binomial C(46,2) p_bar^2 in W in [6444, 6464]
- *  - 50,000-key empirical MGF using zero-inclusive c1 + 200-resample bootstrap 95% CI
- *    propagating BOTH c1 uncertainty and empirical key-distribution uncertainty
- *  - P1 Out-of-Sample Validation on 15 completely independent uniform random keys (separate seed!)
+ *    baseline sum_{i<j} p_i p_j alongside homogeneous C(46,2) p_bar^2 in W in [6444, 6464]
+ *  - 50,000-key empirical MGF using zero-inclusive c1 + 2,000-resample bootstrap 95% CI
+ *    propagating cross-key Jackknife c1 uncertainty and empirical key-distribution uncertainty
+ *  - Out-of-Sample Validation on 15 completely independent uniform random keys (separate seed!)
+ *    with OOS LOO Jackknife SEs and window-aligned predictive R^2 over W in [6444, 6464]
  *
  * Compile: clang -O3 -Wall -Wextra scripts/exp_priority1_saddle_is.c -lm -o scripts/exp_priority1_saddle_is
  */
@@ -408,6 +410,55 @@ static void mean_se(const double *arr, int n, double *mean_out, double *se_out) 
     *se_out = sqrt(v / (double)(n - 1)) / sqrt((double)n);
 }
 
+static double jackknife_se_from_loo(const double *vals, int n) {
+    double m = 0.0, ss = 0.0;
+    for (int i = 0; i < n; i++) m += vals[i];
+    m /= (double)n;
+    for (int i = 0; i < n; i++) ss += (vals[i] - m) * (vals[i] - m);
+    return sqrt(((double)(n - 1) / (double)n) * ss);
+}
+
+/* Leave-One-Key-Out (LOO) Jackknife cross-key SEs for Q1/Q2/Q3 slopes & contrasts */
+static void jackknife_slopes(const ChainStats *stats, const double *zs, int n_keys,
+                             double *se_a1, double *se_c1, double *se_c2, double *se_c3,
+                             double *se_d21, double *se_d31) {
+    ChainStats *sub = (ChainStats *)malloc((size_t)(n_keys - 1) * sizeof(ChainStats));
+    double *sub_z = (double *)malloc((size_t)(n_keys - 1) * sizeof(double));
+    double *a1_v = (double *)malloc((size_t)n_keys * sizeof(double));
+    double *c1_v = (double *)malloc((size_t)n_keys * sizeof(double));
+    double *c2_v = (double *)malloc((size_t)n_keys * sizeof(double));
+    double *c3_v = (double *)malloc((size_t)n_keys * sizeof(double));
+    double *d21_v = (double *)malloc((size_t)n_keys * sizeof(double));
+    double *d31_v = (double *)malloc((size_t)n_keys * sizeof(double));
+    for (int leave = 0; leave < n_keys; leave++) {
+        int idx = 0;
+        for (int k = 0; k < n_keys; k++) {
+            if (k == leave) continue;
+            sub[idx] = stats[k];
+            sub_z[idx] = zs[k];
+            idx++;
+        }
+        double t1[4], t2[4], t3[4];
+        fit_quasilik(sub, sub_z, n_keys - 1, 1, t1);
+        fit_quasilik(sub, sub_z, n_keys - 1, 2, t2);
+        fit_quasilik(sub, sub_z, n_keys - 1, 3, t3);
+        a1_v[leave] = t1[0];
+        c1_v[leave] = t1[2];
+        c2_v[leave] = t2[2];
+        c3_v[leave] = t3[2];
+        d21_v[leave] = t2[2] - 2.0 * t1[2];
+        d31_v[leave] = t3[2] - 3.0 * t1[2];
+    }
+    if (se_a1)  *se_a1  = jackknife_se_from_loo(a1_v,  n_keys);
+    if (se_c1)  *se_c1  = jackknife_se_from_loo(c1_v,  n_keys);
+    if (se_c2)  *se_c2  = jackknife_se_from_loo(c2_v,  n_keys);
+    if (se_c3)  *se_c3  = jackknife_se_from_loo(c3_v,  n_keys);
+    if (se_d21) *se_d21 = jackknife_se_from_loo(d21_v, n_keys);
+    if (se_d31) *se_d31 = jackknife_se_from_loo(d31_v, n_keys);
+    free(sub); free(sub_z);
+    free(a1_v); free(c1_v); free(c2_v); free(c3_v); free(d21_v); free(d31_v);
+}
+
 static int cmp_double(const void *a, const void *b) {
     double da = *(const double *)a, db = *(const double *)b;
     return (da > db) - (da < db);
@@ -487,7 +538,7 @@ int main(void) {
     memset(agg_stats, 0, sizeof(agg_stats));
 
     printf("=============================================================================================================\n");
-    printf("Priority 1B (Round 4 Final): Zero-Inclusive Log-Link Quasi-Likelihood (Q1/Q2/Q3) + Out-of-Sample Validation\n");
+    printf("Priority 1B (Round 5 Final): Zero-Inclusive Log-Link Quasi-Likelihood (Q1/Q2/Q3) + LOO Jackknife + OOS\n");
     printf("In-sample distinct stratified keys = 11 (dups = 0), Replicates/key = %d, Slices W in [%d, %d]\n",
            N_REP, W_MIN, W_MAX);
     printf("=============================================================================================================\n");
@@ -565,7 +616,11 @@ int main(void) {
     mean_se(d21_r, N_REP, &md21, &sed21);
     mean_se(d31_r, N_REP, &md31, &sed31);
 
-    /* 4. Empirical MGF using zero-inclusive c1 + 200-resample bootstrap 95% CI */
+    /* Cross-key Leave-One-Key-Out (LOO) Jackknife SEs across the 11 distinct stratified keys */
+    double ja1, jc1, jc2, jc3, jd21, jd31;
+    jackknife_slopes(agg_stats, zs, 11, &ja1, &jc1, &jc2, &jc3, &jd21, &jd31);
+
+    /* 4. Empirical MGF using zero-inclusive c1 + 2,000-resample bootstrap 95% CI (using cross-key SE jc1!) */
     double beta = th1[2];
     double mgf1 = 0.0, mgf16 = 0.0, mgf16_sq = 0.0;
     for (int i = 0; i < M_DIST; i++) {
@@ -579,10 +634,10 @@ int main(void) {
 
     Rng boot_rng;
     rng_seed(&boot_rng, 0xB007574A00000001ULL);
-    const int N_BOOT = 200;
-    double j_boot[200];
+    const int N_BOOT = 2000;
+    double *j_boot = (double *)malloc((size_t)N_BOOT * sizeof(double));
     for (int b = 0; b < N_BOOT; b++) {
-        double beta_b = beta + sec1 * rand_normal(&boot_rng);
+        double beta_b = beta + jc1 * rand_normal(&boot_rng);
         double bm1 = 0.0, bm16 = 0.0;
         for (int i = 0; i < M_DIST; i++) {
             int idx = (int)rand_bounded(&boot_rng, M_DIST);
@@ -597,30 +652,33 @@ int main(void) {
 
     double p_ub_6454 = compute_p_ub(W_STAR);
     double p_hat_6454 = exp(th1[0]);
+    double d21_pool = th2[2] - 2.0 * th1[2];
+    double d31_pool = th3[2] - 3.0 * th1[2];
 
     printf("\n=============================================================================================================\n");
     printf("IN-SAMPLE ZERO-INCLUSIVE LOG-LINK QUASI-LIKELIHOOD AT W = 6454 (0%% slices dropped!):\n");
-    printf("  Q1 (inner p): pooled c1 = %.5f | rep mean = %.5f, SE = %.5f, 95%% t-CI = [%.5f, %.5f]\n",
-           th1[2], mc1, sec1, th1[2] - 2.776 * sec1, th1[2] + 2.776 * sec1);
-    printf("  Q2 (2-block): pooled c2 = %.5f | rep mean = %.5f, SE = %.5f  (vs 2*c1 = %.5f)\n",
-           th2[2], mc2, sec2, 2.0 * th1[2]);
-    printf("  Q3 (3-block): pooled c3 = %.5f | rep mean = %.5f, SE = %.5f  (vs 3*c1 = %.5f)\n",
-           th3[2], mc3, sec3, 3.0 * th1[2]);
-    printf("  Paired contrasts (df=4, t_0.975=2.776):\n");
-    printf("    c2 - 2*c1 = %+.5f (SE = %.5f, 95%% CI = [%+.5f, %+.5f])\n",
-           md21, sed21, md21 - 2.776 * sed21, md21 + 2.776 * sed21);
-    printf("    c3 - 3*c1 = %+.5f (SE = %.5f, 95%% CI = [%+.5f, %+.5f])\n",
-           md31, sed31, md31 - 2.776 * sed31, md31 + 2.776 * sed31);
+    printf("  Q1 (inner p): pooled c1 = %.5f | SE_key_jack = %.5f (95%% t_10-CI = [%.5f, %.5f]) | SE_mcmc = %.5f (rep mean = %.5f)\n",
+           th1[2], jc1, th1[2] - 2.228 * jc1, th1[2] + 2.228 * jc1, sec1, mc1);
+    printf("  Q2 (2-block): pooled c2 = %.5f | SE_key_jack = %.5f | SE_mcmc = %.5f (rep mean = %.5f, vs 2*c1 = %.5f)\n",
+           th2[2], jc2, sec2, mc2, 2.0 * th1[2]);
+    printf("  Q3 (3-block): pooled c3 = %.5f | SE_key_jack = %.5f | SE_mcmc = %.5f (rep mean = %.5f, vs 3*c1 = %.5f)\n",
+           th3[2], jc3, sec3, mc3, 3.0 * th1[2]);
+    printf("  Paired contrasts (cross-key LOO Jackknife df=10, t=2.228 | within-key MCMC df=4, t=2.776):\n");
+    printf("    c2 - 2*c1 = %+.5f (SE_key_jack = %.5f, 95%% CI = [%+.5f, %+.5f] | rep mean %+.5f +/- %.5f)\n",
+           d21_pool, jd21, d21_pool - 2.228 * jd21, d21_pool + 2.228 * jd21, md21, sed21);
+    printf("    c3 - 3*c1 = %+.5f (SE_key_jack = %.5f, 95%% CI = [%+.5f, %+.5f] | rep mean %+.5f +/- %.5f)\n",
+           d31_pool, jd31, d31_pool - 2.228 * jd31, d31_pool + 2.228 * jd31, md31, sed31);
     printf("  Same-baseline inner comparison at W = 6454:\n");
     printf("    MDS union-bound p_UB(6454)       = %.6e (log2 = %.4f)\n", p_ub_6454, log2(p_ub_6454));
-    printf("    Zero-inclusive p_hat(z=0, 6454)  = %.6e (log2 = %.4f +/- %.4f)\n",
-           p_hat_6454, log2(p_hat_6454), sea1 / log(2.0));
+    printf("    Zero-inclusive p_hat(z=0, 6454)  = %.6e (log2 = %.4f +/- %.4f key_jack | +/- %.4f mcmc)\n",
+           p_hat_6454, log2(p_hat_6454), ja1 / log(2.0), sea1 / log(2.0));
     printf("    Single-block slack at W = 6454   = %.4f bits\n", log2(p_ub_6454) - log2(p_hat_6454));
-    printf("  50,000-key empirical MGF (16th-power model, bootstrap CI propagating c1 + key variance):\n");
+    printf("  50,000-key empirical MGF (16th-power model, %d-resample bootstrap CI using cross-key SE_jack):\n", N_BOOT);
     printf("    J_hat = %+.4f bits (95%% bootstrap CI = [%+.4f, %+.4f], ESS = %.1f / %d)\n",
-           j_hat, j_boot[5], j_boot[194], mgf_ess, M_DIST);
+           j_hat, j_boot[50], j_boot[1949], mgf_ess, M_DIST);
+    free(j_boot);
 
-    /* 5. P1 Out-of-Sample Key Validation: 15 completely independent uniform random keys (new seed!) */
+    /* 5. Out-of-Sample Key Validation: 15 completely independent uniform random keys (new seed!) */
     Rng oos_key_rng;
     rng_seed(&oos_key_rng, 0xC0FFEE2026120699ULL);
     const int N_OOS = 15;
@@ -643,17 +701,23 @@ int main(void) {
     fit_quasilik(oos_stats, oos_zs, N_OOS, 1, oos_th1);
     fit_quasilik(oos_stats, oos_zs, N_OOS, 2, oos_th2);
     fit_quasilik(oos_stats, oos_zs, N_OOS, 3, oos_th3);
+    double oos_jc1, oos_jc2, oos_jc3;
+    jackknife_slopes(oos_stats, oos_zs, N_OOS, NULL, &oos_jc1, &oos_jc2, &oos_jc3, NULL, NULL);
 
-    /* Compute out-of-sample predictive R^2 on log p_win([6444,6464]) using ONLY in-sample (th1[0], th1[2]) */
+    /* Compute window-aligned out-of-sample predictive R^2 on log p_win([6444,6464]) using ONLY in-sample th1 */
     double oos_y[15], oos_pred[15], ymean = 0.0;
     for (int k = 0; k < N_OOS; k++) {
-        double s1b = 0.0; long long cb = 0;
+        double s1b = 0.0, pred_sum = 0.0; long long cb = 0;
         for (int w = 6444; w <= 6464; w++) {
+            long long c_kw = oos_stats[k].cnt[w - W_MIN];
             s1b += oos_stats[k].sum_q1[w - W_MIN];
-            cb  += oos_stats[k].cnt[w - W_MIN];
+            cb  += c_kw;
+            double dW = (double)(w - W_STAR);
+            double eta = th1[0] + th1[1] * dW + th1[2] * oos_zs[k] + th1[3] * dW * oos_zs[k];
+            pred_sum += (double)c_kw * exp(eta);
         }
         oos_y[k] = log(s1b / ((double)cb * HQC_N1));
-        oos_pred[k] = th1[0] + th1[2] * oos_zs[k];
+        oos_pred[k] = log(pred_sum / (double)cb);
         ymean += oos_y[k];
     }
     ymean /= N_OOS;
@@ -663,18 +727,20 @@ int main(void) {
         ss_res += (oos_y[k] - oos_pred[k]) * (oos_y[k] - oos_pred[k]);
     }
     double oos_r2 = 1.0 - ss_res / ss_tot;
+    double diff_z = (oos_th1[2] - th1[2]) / sqrt(oos_jc1 * oos_jc1 + jc1 * jc1);
 
     printf("\n=============================================================================================================\n");
     printf("OUT-OF-SAMPLE VALIDATION (15 independent uniform random HQC-1 keys, separate PRNG seed):\n");
     double zmin = oos_zs[0], zmax = oos_zs[0];
     for (int k = 1; k < N_OOS; k++) { if (oos_zs[k] < zmin) zmin = oos_zs[k]; if (oos_zs[k] > zmax) zmax = oos_zs[k]; }
     printf("  OOS z min/max (pure random draw, no stratification): [%+.2f, %+.2f]\n", zmin, zmax);
-    printf("  OOS zero-inclusive Q1 slope c1 = %.5f  (in-sample = %.5f)\n", oos_th1[2], th1[2]);
-    printf("  OOS zero-inclusive Q2 slope c2 = %.5f  (in-sample = %.5f, 2*c1_oos = %.5f)\n",
-           oos_th2[2], th2[2], 2.0 * oos_th1[2]);
-    printf("  OOS zero-inclusive Q3 slope c3 = %.5f  (in-sample = %.5f, 3*c1_oos = %.5f)\n",
-           oos_th3[2], th3[2], 3.0 * oos_th1[2]);
-    printf("  Out-of-sample predictive R^2 (using in-sample fit, zero refitting) = %.4f\n", oos_r2);
+    printf("  OOS zero-inclusive Q1 slope c1 = %.5f +/- %.5f (LOO Jackknife SE; vs in-sample %.5f +/- %.5f, z = %+.2f)\n",
+           oos_th1[2], oos_jc1, th1[2], jc1, diff_z);
+    printf("  OOS zero-inclusive Q2 slope c2 = %.5f +/- %.5f (in-sample = %.5f, 2*c1_oos = %.5f)\n",
+           oos_th2[2], oos_jc2, th2[2], 2.0 * oos_th1[2]);
+    printf("  OOS zero-inclusive Q3 slope c3 = %.5f +/- %.5f (in-sample = %.5f, 3*c1_oos = %.5f)\n",
+           oos_th3[2], oos_jc3, th3[2], 3.0 * oos_th1[2]);
+    printf("  Window-aligned OOS predictive R^2 (using in-sample fit over [6444,6464], zero refitting) = %.4f\n", oos_r2);
     printf("=============================================================================================================\n");
 
     free(S_all);

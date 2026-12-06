@@ -97,7 +97,7 @@ static void compute_mds_A_hi(int B, int d, double *log_A_hi) {
     fesetround(FE_TONEAREST);
 }
 
-/* Compute exact hypergeom h_j for Eq. (8) (nearest-mode for Eq. 8 weights + explicit missing-mass guard) */
+/* Compute hypergeom h_j for Eq. (8) in FE_TONEAREST (semi-rigorous PMF stage) */
 static void compute_hypergeom(int n, int w, int wr, double *h, int *deg_out) {
     fesetround(FE_TONEAREST);
     int d = (w < wr) ? w : wr;
@@ -354,7 +354,7 @@ static void certify_instance(const char *name, int n, int n1, int r, int B, int 
     fesetround(FE_UPWARD);
     double log2_upper = log2(mds_upper);
     fesetround(FE_TONEAREST);
-    printf("%-6s (n=%5d, n1=%2d, r=%2d, B=%3d): FE_UPWARD MDS Model 2 log2(DFR) <= %.4f (DFR <= %.4e)\n",
+    printf("%-6s (n=%5d, n1=%2d, r=%2d, B=%3d): Partial FE_UPWARD MDS Model 2 log2(DFR) ~ %.4f (DFR ~ %.4e)\n",
            name, n, n1, r, B, log2_upper, mds_upper);
     fflush(stdout);
 
@@ -363,7 +363,7 @@ static void certify_instance(const char *name, int n, int n1, int r, int B, int 
 
 int main(void) {
     printf("==========================================================================================\n");
-    printf("Outward-Rounded (IEEE-754 FE_UPWARD/FE_DOWNWARD) MDS Uniform-Message Model 2 Certifier\n");
+    printf("Partial Outward-Rounded Inner-Convolution Model 2 Estimator (Semi-Rigorous)\n");
     printf("==========================================================================================\n");
     certify_instance("HQC-1", 17669, 46, 16, 384, 192, 67, 76, 76, 0.3449351135);
     certify_instance("HQC-3", 35851, 56, 17, 640, 320, 101, 114, 114, 0.3635655854);

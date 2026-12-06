@@ -285,9 +285,12 @@ def bmStep (s : List ℕ) (st : BmState) (mu : ℕ) : BmState :=
       let old := st.d
       let lag : ℕ := Int.toNat ((mu : Int) - st.rho)
       let scale := gfMul st.delta (gfInv st.dr)
-      let lim := min st.deg (hqcT1 - lag) + 1
-      let sigma' := (List.range lim).foldl (fun acc i =>
-        acc.set (i + lag) (acc.getD (i + lag) 0 ^^^ gfMul scale (st.ref.getD i 0))) st.sigma
+      let sigma' :=
+        if (mu : Int) - st.rho ≤ (hqcT1 : Int) then
+          let lim := min st.deg (hqcT1 - lag) + 1
+          (List.range lim).foldl (fun acc i =>
+            acc.set (i + lag) (acc.getD (i + lag) 0 ^^^ gfMul scale (st.ref.getD i 0))) st.sigma
+        else st.sigma
       let d' := min hqcT1 (max st.d (lag + st.deg))
       if (mu : Int) - (old : Int) > st.rho - (st.deg : Int) then
         { sigma := sigma', ref := prev, d := d', rho := (mu : Int), dr := st.delta, deg := old, delta := st.delta }
