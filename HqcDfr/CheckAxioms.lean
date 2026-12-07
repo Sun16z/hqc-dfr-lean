@@ -56,4 +56,6 @@ import HqcDfr.KeySpectrum
 #print axioms HqcDfr.fixed_total_weight_crossBlock_cov_neg
 #print axioms HqcDfr.vIntra_exact_affine_bridge
 #print axioms HqcDfr.vIntra_remainder_abs_le
+#print axioms HqcDfr.pairProdRem_abs_le_quad
+#print axioms HqcDfr.vIntra_remainder_abs_le_quad
 #print axioms HqcDfr.vIntra_strict_ranking_of_sIntra_gap

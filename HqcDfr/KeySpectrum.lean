@@ -716,9 +716,9 @@ theorem cantelli_bound_mono_var {V₁ V₂ δ : ℚ} (hδ : 0 < δ) (hV1 : 0 ≤
 Conditioned on any fixed total truncated error weight `W_tot` (so `∑_{b < n₁} Wb b ω = W_tot`
 for every `ω ∈ Ω`), the sum of all off-diagonal pairwise cross-block weight covariances equals
 the exact negative of the sum of intra-block weight variances (and is therefore `≤ 0`).
-Hence higher intra-block clustering `S_intra` at fixed `W` necessarily forces strictly more
-negative average cross-block weight covariance, algebraically explaining sub-binomial `Q_2`
-ratios at fixed `W`. -/
+Note: this identity relates conditional block-weight variances and covariances on the same
+fixed-`W_tot` space; linking unconditional `V_intra` to fixed-`W` variance ordering or to
+binary decoding-failure indicators `Q_2` requires separate conditioning arguments. -/
 theorem fixed_total_weight_crossBlock_cov_neg {ι : Type*} (Ω : Finset ι) (hΩ : Ω.Nonempty)
     (n₁ : ℕ) (Wb : ℕ → ι → ℚ) (W_tot : ℚ)
     (hsum : ∀ ω ∈ Ω, ∑ b ∈ Finset.range n₁, Wb b ω = W_tot) :
@@ -901,10 +901,92 @@ theorem vIntra_remainder_abs_le (n B : ℕ) (x y : Finset ℕ) (χe1 : ℚ) (hχ
         rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg _)]
         exact mul_le_mul_of_nonneg_left (hη d hd) (Nat.cast_nonneg _)
 
+/-- Quadratic single-support nonlinear bound `b(c) = M₂ * c * (c - 1)` (vanishes at `c = 0, 1`). -/
+def quadRemBound (M₂ : ℚ) (c : ℕ) : ℚ :=
+  M₂ * ((c * (c - 1) : ℕ) : ℚ)
+
+/-- Full per-lag quadratic remainder envelope `η_quad(cx, cy)` matching the exact C/paper formula:
+`δ₁²·cx·cy + (|χ₀| + |δ₁|·cy)·b(cx) + (|χ₀| + |δ₁|·cx)·b(cy) + b(cx)·b(cy)`. -/
+def pairProdEtaQuad (χ : ℕ → ℚ) (M₂ : ℚ) (cx cy : ℕ) : ℚ :=
+  let χ0 := χ 0
+  let δ1 := χ 1 - χ 0
+  let bx := quadRemBound M₂ cx
+  let by_ := quadRemBound M₂ cy
+  δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) +
+    (|χ0| + |δ1| * (cy : ℚ)) * bx +
+    (|χ0| + |δ1| * (cx : ℚ)) * by_ +
+    bx * by_
+
+/-- **Full Per-Lag Quadratic Remainder Envelope Lemma**:
+Whenever `|ρ(cx)| ≤ M₂·cx·(cx - 1)` and `|ρ(cy)| ≤ M₂·cy·(cy - 1)`, the exact pairwise
+product remainder satisfies `|pairProdRem χ cx cy| ≤ pairProdEtaQuad χ M₂ cx cy`, including
+single-support nonlinear terms when `cx ≥ 2, cy = 0` or `cx = 0, cy ≥ 2`. -/
+theorem pairProdRem_abs_le_quad (χ : ℕ → ℚ) (M₂ : ℚ) (cx cy : ℕ)
+    (hrx : |chiNonlinearRem χ cx| ≤ quadRemBound M₂ cx)
+    (hry : |chiNonlinearRem χ cy| ≤ quadRemBound M₂ cy) :
+    |pairProdRem χ cx cy| ≤ pairProdEtaQuad χ M₂ cx cy := by
+  unfold pairProdRem pairProdEtaQuad
+  dsimp only
+  set χ0 : ℚ := χ 0
+  set δ1 : ℚ := χ 1 - χ 0
+  set rx : ℚ := chiNonlinearRem χ cx
+  set ry : ℚ := chiNonlinearRem χ cy
+  set bx : ℚ := quadRemBound M₂ cx
+  set by_ : ℚ := quadRemBound M₂ cy
+  have hbx : 0 ≤ bx := le_trans (abs_nonneg rx) hrx
+  have hby : 0 ≤ by_ := le_trans (abs_nonneg ry) hry
+  have h1 : |δ1 ^ 2 * (cx : ℚ) * (cy : ℚ)| = δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) := by
+    exact abs_of_nonneg (by positivity)
+  have h2 : |(χ0 + δ1 * (cy : ℚ)) * rx| ≤ (|χ0| + |δ1| * (cy : ℚ)) * bx := by
+    rw [abs_mul]
+    have hcy : |(cy : ℚ)| = (cy : ℚ) := abs_of_nonneg (Nat.cast_nonneg cy)
+    have hc : |χ0 + δ1 * (cy : ℚ)| ≤ |χ0| + |δ1| * (cy : ℚ) := by
+      calc |χ0 + δ1 * (cy : ℚ)| ≤ |χ0| + |δ1 * (cy : ℚ)| := abs_add_le _ _
+        _ = |χ0| + |δ1| * (cy : ℚ) := by rw [abs_mul, hcy]
+    exact mul_le_mul hc hrx (abs_nonneg rx) (by positivity)
+  have h3 : |(χ0 + δ1 * (cx : ℚ)) * ry| ≤ (|χ0| + |δ1| * (cx : ℚ)) * by_ := by
+    rw [abs_mul]
+    have hcx : |(cx : ℚ)| = (cx : ℚ) := abs_of_nonneg (Nat.cast_nonneg cx)
+    have hc : |χ0 + δ1 * (cx : ℚ)| ≤ |χ0| + |δ1| * (cx : ℚ) := by
+      calc |χ0 + δ1 * (cx : ℚ)| ≤ |χ0| + |δ1 * (cx : ℚ)| := abs_add_le _ _
+        _ = |χ0| + |δ1| * (cx : ℚ) := by rw [abs_mul, hcx]
+    exact mul_le_mul hc hry (abs_nonneg ry) (by positivity)
+  have h4 : |rx * ry| ≤ bx * by_ := by
+    rw [abs_mul]
+    exact mul_le_mul hrx hry (abs_nonneg ry) hbx
+  have htri : |δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) + (χ0 + δ1 * (cy : ℚ)) * rx +
+        (χ0 + δ1 * (cx : ℚ)) * ry + rx * ry| ≤
+      |δ1 ^ 2 * (cx : ℚ) * (cy : ℚ)| + |(χ0 + δ1 * (cy : ℚ)) * rx| +
+        |(χ0 + δ1 * (cx : ℚ)) * ry| + |rx * ry| := by
+    calc |δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) + (χ0 + δ1 * (cy : ℚ)) * rx +
+            (χ0 + δ1 * (cx : ℚ)) * ry + rx * ry|
+        ≤ |δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) + (χ0 + δ1 * (cy : ℚ)) * rx +
+            (χ0 + δ1 * (cx : ℚ)) * ry| + |rx * ry| := abs_add_le _ _
+      _ ≤ |δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) + (χ0 + δ1 * (cy : ℚ)) * rx| +
+            |(χ0 + δ1 * (cx : ℚ)) * ry| + |rx * ry| := by linarith [abs_add_le (δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) + (χ0 + δ1 * (cy : ℚ)) * rx) ((χ0 + δ1 * (cx : ℚ)) * ry)]
+      _ ≤ |δ1 ^ 2 * (cx : ℚ) * (cy : ℚ)| + |(χ0 + δ1 * (cy : ℚ)) * rx| +
+            |(χ0 + δ1 * (cx : ℚ)) * ry| + |rx * ry| := by linarith [abs_add_le (δ1 ^ 2 * (cx : ℚ) * (cy : ℚ)) ((χ0 + δ1 * (cy : ℚ)) * rx)]
+  linarith
+
+/-- **Key-Level Full Quadratic Remainder Envelope (`|R(x, y)| ≤ ε_quad(x, y)`)**:
+Direct specialization of `vIntra_remainder_abs_le` using the full per-lag quadratic
+envelope `pairProdEtaQuad`, bridging the algebraic identity directly to the concrete
+`M₂`-based envelope evaluated in `scripts/exp_step3_xof_model_verify.c`. -/
+theorem vIntra_remainder_abs_le_quad (n B : ℕ) (x y : Finset ℕ) (χe1 : ℚ) (hχe1 : 0 ≤ χe1)
+    (χ : ℕ → ℚ) (M₂ : ℚ)
+    (hχ : ∀ d ∈ Finset.Ico 1 B,
+      |chiNonlinearRem χ (cyclicAutocorr n x d)| ≤ quadRemBound M₂ (cyclicAutocorr n x d) ∧
+      |chiNonlinearRem χ (cyclicAutocorr n y d)| ≤ quadRemBound M₂ (cyclicAutocorr n y d)) :
+    |vIntraRemainder n B x y χe1 χ| ≤
+      (χe1 / 2) * ∑ d ∈ Finset.Ico 1 B,
+        ((B - d : ℕ) : ℚ) * pairProdEtaQuad χ M₂ (cyclicAutocorr n x d) (cyclicAutocorr n y d) :=
+  vIntra_remainder_abs_le n B x y χe1 hχe1 χ (pairProdEtaQuad χ M₂) fun d hd =>
+    pairProdRem_abs_le_quad χ M₂ _ _ (hχ d hd).1 (hχ d hd).2
+
 /-- **Strict Key-Ranking Sufficient Condition (`2β(S₂ - S₁) > ε₁ + ε₂ → V_intra(K₁) < V_intra(K₂)`)**:
 Whenever two keys `K₁, K₂` satisfy `|R(K₁)| ≤ ε₁` and `|R(K₂)| ≤ ε₂` and their `S_intra`
-separation exceeds the combined remainder envelopes, the true hypergeometric block-weight
-variance `V_intra` is strictly ordered without assuming an affine covariance law. -/
+separation exceeds the combined remainder envelopes, the exact functional `vIntraExact`
+is strictly ordered without assuming an affine covariance law. -/
 theorem vIntra_strict_ranking_of_sIntra_gap (n B : ℕ) (x₁ y₁ x₂ y₂ : Finset ℕ)
     (γ0 χe1 μχ : ℚ) (χ : ℕ → ℚ) (ε₁ ε₂ : ℚ)
     (h1 : |vIntraRemainder n B x₁ y₁ χe1 χ| ≤ ε₁)

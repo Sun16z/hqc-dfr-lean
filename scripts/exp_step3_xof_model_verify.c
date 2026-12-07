@@ -1,26 +1,21 @@
 /*
- * Step 3 (Red-Team Hardened v2): Spec-Aligned SHAKE256 SampleSupport1/SampleSupport2
+ * Step 3 (Red-Team Hardened v3): Spec-Aligned SHAKE256 SampleSupport1/SampleSupport2
  *        Model Verification + Exact V_intra/S_intra Bridge Remainder Audit (HQC-1).
  *
- * Fixes ALL Round-3 Red-Team P0/P1 findings:
- *   - P0 Fix: Implements BOTH HQC v5.1 Spec pp. 16-19 & p. 38 fixed-weight samplers:
- *       * KeyGen (SampleFixedWeightVect$ / SampleSupport1): 24-bit rejection sampling,
- *         sampling y first then x, absorbing a clean 40-byte seed directly into SHAKE256
- *         (no artificial 0x02/0x03 suffix bytes).
- *       * Encrypt (SampleFixedWeightVect / SampleSupport2): Lemire 32-bit mapping +
- *         reverse collision resolution, sampling order (r2, e, r1).
- *     (Scope note: byte-for-byte differential verification against the official NIST C
- *     reference archive remains future work; this verifies our spec-aligned implementation.)
- *   - P1 Fix (KS): Fixes discrete-ties ECDF calculation by consuming ALL tied values at
- *     min(a[i], b[j]) in both sorted arrays before computing |i/n - j/n|.
- *   - P1 Fix (High-z & Clustered CI): Part 2 verifies exact analytical V_intra(x, y) across
- *     8 stratified keys spanning z in [-2.5, +4.0] (explicitly covering z > 2 and z > 3)
- *     with ciphertext-clustered 95% CIs (10,000 independent ciphertexts = 10,000 clusters).
- *   - Crown-Jewel Bridge Audit: Computes exact C_exact, 2*beta_exact, exact remainder |R(K)|,
- *     and certified upper bound eps(K) across all 10,000 XOF keys, quantifying the exact
- *     approximation error of the S_intra linear model uniformly over admissible HQC-1 keys!
- *   - P1 Fix (KeyGen Hypothesis): Reports redraw multiplier 1/(1 - p_rej) as an exploratory
- *     hypothesis (not full official KeyGen overhead or proven DFR countermeasure).
+ * Fixes Round-3 & Round-4 Red-Team P0/P1 findings:
+ *   - P0-03 Fix: Uses HQC v5.1 Spec (2026-10-12 / 2026-11-09, p. 44) 32-byte XOF seeds
+ *     for both KeyGen (SampleSupport1, order y then x) and Encrypt (SampleSupport2,
+ *     order r2, e, r1), with portable explicit little-endian byte parsing.
+ *     (Scope note: deterministic test seeds are used; full official SHA3-512 seed
+ *     derivation and byte-for-byte differential testing against the official C reference
+ *     archive remain future work.)
+ *   - P0-01/02 Fix: Matches the Lean-verified full quadratic envelope pairProdEtaQuad
+ *     (including single-support nonlinear terms when cx >= 2, cy = 0), runs an explicit
+ *     (cx=2, cy=0) regression assertion, and restricts the sample-maximum ranking gap to
+ *     the 10,000 evaluated keys (new key pairs use their individual eps(K1), eps(K2)).
+ *   - P1 Fixes: Exact discrete-ties KS statistic; true per-key max |R(K)| / V_exact(K);
+ *     pointwise 95% ciphertext-clustered CIs around E[(W_b - mu_ideal)^2] across 8
+ *     stratified keys (3.68M blocks); exploratory redraw multiplier 1/(1 - p_rej).
  *
  * Compile: clang -O3 -Wall -Wextra scripts/exp_step3_xof_model_verify.c -lm -o /tmp/exp_step3_xof_model_verify
  */
@@ -86,27 +81,33 @@ static void keccak_f1600(uint64_t st[25]) {
 
 typedef struct { uint64_t st[25]; size_t pos; } Shake256Ctx;
 
+static inline void keccak_xor_byte_le(uint64_t st[25], size_t byte_idx, uint8_t val) {
+    st[byte_idx >> 3] ^= ((uint64_t)val) << ((byte_idx & 7u) * 8u);
+}
+
+static inline uint8_t keccak_get_byte_le(const uint64_t st[25], size_t byte_idx) {
+    return (uint8_t)((st[byte_idx >> 3] >> ((byte_idx & 7u) * 8u)) & 0xFFu);
+}
+
 static void shake256_init_absorb(Shake256Ctx *ctx, const uint8_t *in, size_t inlen) {
     memset(ctx->st, 0, sizeof(ctx->st));
     const size_t rate = 136;
-    uint8_t *b = (uint8_t *)ctx->st;
     size_t idx = 0;
     for (size_t i = 0; i < inlen; i++) {
-        b[idx++] ^= in[i];
+        keccak_xor_byte_le(ctx->st, idx++, in[i]);
         if (idx == rate) { keccak_f1600(ctx->st); idx = 0; }
     }
-    b[idx] ^= 0x1F;
-    b[rate - 1] ^= 0x80;
+    keccak_xor_byte_le(ctx->st, idx, 0x1Fu);
+    keccak_xor_byte_le(ctx->st, rate - 1, 0x80u);
     keccak_f1600(ctx->st);
     ctx->pos = 0;
 }
 
 static void shake256_squeeze(Shake256Ctx *ctx, uint8_t *out, size_t outlen) {
     const size_t rate = 136;
-    const uint8_t *b = (const uint8_t *)ctx->st;
     for (size_t i = 0; i < outlen; i++) {
         if (ctx->pos == rate) { keccak_f1600(ctx->st); ctx->pos = 0; }
-        out[i] = b[ctx->pos++];
+        out[i] = keccak_get_byte_le(ctx->st, ctx->pos++);
     }
 }
 
@@ -141,13 +142,15 @@ static void sample_support1_keygen(Shake256Ctx *xof, int *support, int weight) {
 }
 
 /* Spec pp. 16-19 SampleSupport2 (SampleFixedWeightVect, used in PKE Encrypt):
- * Lemire 32-bit range mapping + reverse collision resolution. */
+ * Portable little-endian 32-bit Lemire range mapping + reverse collision resolution. */
 static void sample_support2_encrypt(Shake256Ctx *xof, int *support, int weight) {
-    uint32_t rand_u32[160];
-    shake256_squeeze(xof, (uint8_t *)rand_u32, (size_t)weight * sizeof(uint32_t));
+    uint8_t raw[160 * 4];
+    shake256_squeeze(xof, raw, (size_t)weight * 4u);
     for (int i = 0; i < weight; i++) {
+        uint32_t r32 = (uint32_t)raw[4 * i] | ((uint32_t)raw[4 * i + 1] << 8)
+                     | ((uint32_t)raw[4 * i + 2] << 16) | ((uint32_t)raw[4 * i + 3] << 24);
         uint64_t span = (uint64_t)(HQC_N - i);
-        support[i] = i + (int)(((uint64_t)rand_u32[i] * span) >> 32);
+        support[i] = i + (int)(((uint64_t)r32 * span) >> 32);
     }
     for (int i = weight - 1; i >= 0; i--) {
         int found = 0;
@@ -319,13 +322,23 @@ int main(void) {
         if (ratio > M2_chi) M2_chi = ratio;
     }
 
+    /* P0-01 regression check: verify single-support nonlinear term (cx=2, cy=0) is nonzero and bounded by eta_quad */
+    {
+        double rho2 = chi_tab[2] - (chi0 + 2.0 * d1);
+        double ppr20 = chi0 * rho2;
+        double b2 = M2_chi * 2.0;
+        double eta20 = fabs(chi0) * b2;
+        assert(fabs(ppr20) > 1e-6);
+        assert(fabs(ppr20) <= eta20 + 1e-15);
+    }
+
     printf("================================================================================================================\n");
-    printf("Step 3 (Red-Team Hardened v2): Spec-Aligned SHAKE256 SampleSupport1/2 & Exact V_intra/S_intra Bridge Audit\n");
-    printf("NIST FIPS 202 SHAKE256 KAT: PASS | Exact C_exact=%.6f, 2*beta=%.6e, M2_chi=%.6e\n",
+    printf("Step 3 (Red-Team Hardened v3): Spec-Aligned 32B-Seed SHAKE256 SampleSupport1/2 & Full-Eta Bridge Audit\n");
+    printf("NIST FIPS 202 SHAKE256 KAT: PASS | (cx=2,cy=0) regression: PASS | C_exact=%.6f, 2*beta=%.6e, M2_chi=%.6e\n",
            C_exact, two_beta_exact, M2_chi);
     printf("================================================================================================================\n");
 
-    /* PART 1: 10,000 SampleSupport1 (y, x) keys vs 10,000 Ideal fixed-weight keys + Exact Bridge Audit */
+    /* PART 1: 10,000 SampleSupport1 (y, x) keys (32-byte seed) vs 10,000 Ideal fixed-weight keys + Full-Eta Bridge Audit */
     const int N_KEYS = 10000;
     double *S_xof = (double *)malloc((size_t)N_KEYS * sizeof(double));
     double *S_idl = (double *)malloc((size_t)N_KEYS * sizeof(double));
@@ -339,12 +352,13 @@ int main(void) {
     double max_S_seen = -1.0;
 
     double m_x = 0, v_x = 0, m_i = 0, v_i = 0;
-    double max_abs_R = 0.0, max_eps = 0.0, mean_abs_R = 0.0, mean_eps = 0.0;
+    double max_abs_R = 0.0, max_rel_R = 0.0, max_eps = 0.0, mean_abs_R = 0.0, mean_eps = 0.0;
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     for (int k = 0; k < N_KEYS; k++) {
-        uint8_t seed[40] = {0};
-        memcpy(seed, &k, sizeof(int));
+        uint8_t seed[32] = {0};
+        seed[0] = (uint8_t)(k & 0xFF); seed[1] = (uint8_t)((k >> 8) & 0xFF);
+        seed[2] = (uint8_t)((k >> 16) & 0xFF); seed[3] = (uint8_t)((k >> 24) & 0xFF);
         Shake256Ctx xof; shake256_init_absorb(&xof, seed, sizeof(seed));
         int x[HQC_W], y[HQC_W];
         /* Official Spec p. 38 order: SampleFixedWeightVect$(y), then SampleFixedWeightVect$(x) */
@@ -354,7 +368,9 @@ int main(void) {
         compute_bridge_metrics(x, y, p_star, &bm);
         S_xof[k] = bm.S_intra; m_x += bm.S_intra; v_x += bm.S_intra * bm.S_intra;
         double aR = fabs(bm.R_exact);
+        double rR = aR / bm.V_exact;
         if (aR > max_abs_R) max_abs_R = aR;
+        if (rR > max_rel_R) max_rel_R = rR;
         if (bm.eps_bound > max_eps) max_eps = bm.eps_bound;
         mean_abs_R += aR; mean_eps += bm.eps_bound;
 
@@ -372,7 +388,7 @@ int main(void) {
         }
     }
     clock_gettime(CLOCK_MONOTONIC, &t1);
-    double us_per_key = ((double)(t1.tv_sec - t0.tv_sec) * 1e6 + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-3) / (double)N_KEYS;
+    double us_per_key_loop = ((double)(t1.tv_sec - t0.tv_sec) * 1e6 + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-3) / (double)N_KEYS;
 
     for (int k = 0; k < N_KEYS; k++) {
         int x[HQC_W], y[HQC_W];
@@ -392,23 +408,24 @@ int main(void) {
     double ks = ks_stat_exact_ties(c_x, c_i, N_KEYS);
     double ks_crit_05 = 1.358 * sqrt(2.0 / (double)N_KEYS);
 
-    printf("\nPART 1: SampleSupport1 KEYGEN AUDIT & EXACT V_intra/S_intra BRIDGE REMAINDER (N = 10,000 HQC-1 KEYS)\n");
+    printf("\nPART 1: SampleSupport1 (32B SEED) KEYGEN AUDIT & FULL-ETA BRIDGE REMAINDER (N = 10,000 HQC-1 KEYS)\n");
     printf("  Spec SampleSupport1 (y,x): mean=%.2f, sd=%.2f, p95=%.1f, p99=%.1f\n",
            m_x, sd_x, c_x[(int)(0.95 * N_KEYS)], c_x[(int)(0.99 * N_KEYS)]);
     printf("  Ideal fixed-weight       : mean=%.2f, sd=%.2f, p95=%.1f, p99=%.1f\n",
            m_i, sd_i, c_i[(int)(0.95 * N_KEYS)], c_i[(int)(0.99 * N_KEYS)]);
     printf("  Exact discrete-ties KS   : D = %.5f (approx. alpha=0.05 threshold = %.5f -> %s)\n",
            ks, ks_crit_05, (ks < ks_crit_05) ? "no significant difference detected" : "DIFF");
-    printf("  Exact Bridge |R(K)|      : mean = %.5f, max = %.5f (vs V_intra ~ 86.2, max rel = %.4f%%)\n",
-           mean_abs_R / N_KEYS, max_abs_R, 100.0 * max_abs_R / 86.2);
-    printf("  Certified Envelope eps(K): mean = %.5f, max = %.5f -> guarantees strict V_intra ranking whenever |dS| > %.1f (%.4f sigma)\n",
+    printf("  Exact Bridge |R(K)|      : mean = %.5f, max = %.5f (per-key max |R(K)|/V_exact(K) = %.4f%%)\n",
+           mean_abs_R / N_KEYS, max_abs_R, 100.0 * max_rel_R);
+    printf("  Full-Eta Envelope eps(K) : mean = %.5f, max = %.5f (among 10,000 evaluated keys: sufficient pairwise gap |dS| > %.1f = %.4f sigma; arbitrary new pairs use eps(K1)+eps(K2))\n",
            mean_eps / N_KEYS, max_eps, (2.0 * max_eps) / two_beta_exact, ((2.0 * max_eps) / two_beta_exact) / sd_x);
 
-    /* PART 2: Stratified High-z Verification of Analytical V_intra with Ciphertext-Clustered 95% CIs */
-    printf("\nPART 2: STRATIFIED ANALYTICAL V_intra VS SampleSupport2 (r2,e,r1) XOF CIPHERTEXTS (10,000 ct/key, clustered CI)\n");
-    printf("Slot | z-score | V_exact  | C+2b*S   | |R(K)|  | eps(K)  | Empirical Var +/- 95%% CI (ct-cluster) | RelErr\n");
+    /* PART 2: Stratified High-z Verification of Analytical V_intra with Pointwise Ciphertext-Clustered 95% CIs */
+    printf("\nPART 2: STRATIFIED ANALYTICAL V_intra VS SampleSupport2 (32B SEED, r2,e,r1) CIPHERTEXTS (10,000 ct/key, pointwise 95%% ct-clustered CI around E[(Wb-mu_ideal)^2])\n");
+    printf("Slot | z-score | V_exact  | C+2b*S   | |R(K)|  | eps(K)  | Empirical MSE +/- 95%% CI (pointwise)   | RelErr\n");
     printf("-----+---------+----------+----------+---------+---------+-----------------------------------------+-------\n");
     double max_rel = 0.0;
+    int ci_hits = 0;
     for (int s = 0; s < 8; s++) {
         BridgeMetrics bm;
         compute_bridge_metrics(strat_x[s], strat_y[s], p_star, &bm);
@@ -418,9 +435,10 @@ int main(void) {
         double sum_ct = 0.0;
 
         for (int c = 0; c < N_CT; c++) {
-            uint8_t cseed[40] = {0};
+            uint8_t cseed[32] = {0};
             cseed[0] = (uint8_t)(s + 1);
-            memcpy(cseed + 4, &c, sizeof(int));
+            cseed[4] = (uint8_t)(c & 0xFF); cseed[5] = (uint8_t)((c >> 8) & 0xFF);
+            cseed[6] = (uint8_t)((c >> 16) & 0xFF); cseed[7] = (uint8_t)((c >> 24) & 0xFF);
             Shake256Ctx cxof; shake256_init_absorb(&cxof, cseed, sizeof(cseed));
             int r2[HQC_WR], e1[HQC_WE], r1[HQC_WR];
             /* Official Spec p. 39 Encrypt order: r2, e, r1 via SampleSupport2 */
@@ -452,17 +470,19 @@ int main(void) {
         double ss = 0.0;
         for (int c = 0; c < N_CT; c++) { double d = ct_mean_v[c] - V_emp; ss += d * d; }
         double se_ct = sqrt((ss / (double)(N_CT - 1)) / (double)N_CT);
+        double ci_hw = 1.96 * se_ct;
+        if (fabs(V_emp - bm.V_exact) <= ci_hw) ci_hits++;
         double rel = fabs(V_emp - bm.V_exact) / bm.V_exact;
         if (rel > max_rel) max_rel = rel;
         printf("  #%d | %+7.2f | %8.4f | %8.4f | %7.5f | %7.5f | %8.4f +/- %6.4f                     | %5.2f%%\n",
                s, (bm.S_intra - m_x) / sd_x, bm.V_exact, bm.V_linear, fabs(bm.R_exact), bm.eps_bound,
-               V_emp, 1.96 * se_ct, 100.0 * rel);
+               V_emp, ci_hw, 100.0 * rel);
         free(ct_mean_v);
     }
-    printf("  Max relative error across all 8 stratified keys (z in [-2.5, +4+], 3.68M blocks): %.3f%%\n", 100.0 * max_rel);
+    printf("  Pointwise 95%% CI coverage: %d/8 | Max relative error across all 8 stratified keys (3.68M blocks): %.3f%%\n", ci_hits, 100.0 * max_rel);
 
     /* PART 3: Exploratory Redraw-Factor Hypothesis */
-    printf("\nPART 3: EXPLORATORY HYPOTHESIS — REDRAW MULTIPLIER FOR S_intra THRESHOLDING (SampleSupport1+S_intra=%.1f us/key)\n", us_per_key);
+    printf("\nPART 3: EXPLORATORY HYPOTHESIS (REDRAW MULTIPLIER 1/(1-p_rej); audit loop incl. SampleSupport1+bridge=%.1f us/key)\n", us_per_key_loop);
     double z_cuts[3] = {1.0, 2.0, 3.0};
     for (int t = 0; t < 3; t++) {
         int rej = 0;
