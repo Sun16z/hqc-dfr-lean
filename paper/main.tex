@@ -53,7 +53,7 @@ Local Secret-Key Spectra, Decoder Geometry, and Certified Model~2 Bounds in HQC}
 \maketitle
 
 \begin{abstract}
-Sound decryption failure rate (DFR) bounds for the NIST-selected post-quantum key encapsulation mechanism HQC (v5.1, October 2026) underpin its Fujisaki--Okamoto IND-CCA2 security reduction. Standard analyses rely on message-independence heuristics, weight-equivalence reductions across error vectors, uncertified Fourier-grid numerical approximations, and global syndrome-weight variance estimates. In this work, we combine pure-kernel formal verification in Lean~\texttt{4.37.0-rc1} (46 audited theorems depending solely on \texttt{[propext, Classical.choice, Quot.sound]}), exact Walsh--Hadamard analysis, full-chain outward-rounded interval certification, and rare-event Monte Carlo experiments to audit HQC's decoder geometry, Model~2 MDS bounds, and key-conditioned failure dispersion.
+Sound decryption failure rate (DFR) bounds for the NIST-selected post-quantum key encapsulation mechanism HQC (v5.1, October 2026) underpin its Fujisaki--Okamoto IND-CCA2 security reduction. Standard analyses rely on message-independence heuristics, weight-equivalence reductions across error vectors, uncertified Fourier-grid numerical approximations, and global syndrome-weight variance estimates. In this work, we combine pure-kernel formal verification in Lean~\texttt{4.37.0-rc1} (51 audited theorems depending solely on \texttt{[propext, Classical.choice, Quot.sound]}), exact Walsh--Hadamard analysis, full-chain outward-rounded interval certification, rare-event Monte Carlo experiments, and NIST SHAKE256 XOF model verification to audit HQC's decoder geometry, Model~2 MDS bounds, and key-conditioned failure dispersion.
 
 First, we construct a zero-stitching, end-to-end deterministic three-way counterexample in the ideal fixed-weight HQC-1 algebraic model that simultaneously refutes pointwise message-independence, pointwise weight- and shift-invariance of the concatenated decoder map across equal-weight error vectors (a deterministic property distinct from, and logically compatible with, the distributional radial-symmetry assumption $\Pr(e=u)=\Pr(e=v)$ of Spec~Section~6.1.5, Lemma~6.2), and the implication $F \Rightarrow D$ between inner-block error count and outer Reed--Solomon failure. Second, we prove and differentially verify (0 mismatches across 21,000 blocks) an exact single-WHT uniform-message inner failure probability $q_i(e_i) = 1 - 2^{-|H(e_i)|}$, supported by Lean~4 proofs of odd-repetition Walsh non-vanishing and the core bitwise tie-breaking equivalence $m < (m \oplus j) \iff \mathrm{bit}_k(m) = 0$. Third, we eliminate both Fourier-grid cancellation and silent tail truncation from Model~2 MDS upper-bound computation via nonnegative polynomial convolution in the truncated ring $\R_{\ge 0}[X]/(X^L)$, a bivariate generating-function Chernoff bound for omitted Eq.~(8) tails, and log-space inner convolution, certifying $\log_2(\DFR_{\mathrm{total}}) \le -128.3600$ (HQC-1), $-196.6955$ (HQC-3), and $-257.5679$ (HQC-5) with omitted-chain probability mass bounded below $10^{-151}$--$10^{-234}$ and dual 128-bit MPFR / \texttt{FE\_TONEAREST}-guarded 2-ULP support. Fourth, we prove algebraically that the global cyclic autocorrelation sum $\sum_{d=1}^{n-1} A_x(d) = |x|(|x|-1)$ is key-invariant across all fixed-weight keys, explaining why the global syndrome-weight variance $\Vmtv$ of Mesnard--Tillich--Vasseur (ePrint~2025/2218, PQCrypto~2026) exhibits near-zero first-order key dispersion ($R^2 = 0.0001$), whereas our truncated triangular-kernel intra-block invariant $\Sintra$ (and its exact hypergeometric counterpart $\Vintra$) is near-orthogonal to $\Vmtv$ ($r = +0.0041$) yet explains $77.4\%$ of per-key inner-block DFR variance. Finally, using Rao--Blackwellized tilted swap MCMC and zero-inclusive log-link quasi-likelihood at $W = 6454$, we measure multiplicative scaling of low-order joint moments $Q_1, Q_2, Q_3$ with paired leave-one-key-out Jackknife standard errors, validate out-of-sample generalization on 15 independent random keys (window-aligned zero-refit $R^2 = 0.6196$), and quantify fixed-message tie bias on constructive legal $\RS[46, 16, 31]$ codewords achieving up to $+2.9267 \pm 0.0293$ bits (OOS $+2.9027$ bits) and $+3.2437 \pm 0.0572$ bits (OOS $+2.8599$ bits) in unified cross-key 16th-power inner-block dispersion proxy relative to uniform messages. We emphasize throughout that 16th-power inner-block proxies are model-dependent dispersion diagnostics and must not be added directly to Model~2 MDS bounds as proof of an outer Reed--Solomon DFR breach.
 \end{abstract}
@@ -85,7 +85,7 @@ This paper makes five machine-checked, certified, and independently reproducible
 \end{itemize}
 
 \subsection{Related Work}
-Mesnard, Tillich, and Vasseur~\cite{MTV25} (updated April 2026, PQCrypto~2026) analyzed the key-conditioned global syndrome-weight distribution in BIKE and HQC; our Section~\ref{sec:spectrum} reproduces their reported HQC-1 cross-key standard deviation (\texttt{10.5845} vs.\ \texttt{10.59}) and isolates the near-orthogonal local intra-block invariant $\Sintra$ that governs actual block-decoding failure dispersion. Independently, informal verification notes by Maino (\texttt{pq-verify}, October 2026) observed that HQC's first-peak tie-breaking breaks codeword translation symmetry, and Daniel Kirtchakov~\cite{Kirtchakov26} (\texttt{05oz/certify}, Part~Q, v0.21.1, December 2026) published fixed-message HQC Model~2 studies analyzing $a/127$ two-way tie bias and certifying Model~2 lower bounds on the concatenated event $F$ ($\ge t+1$ inner-block failures) under a \emph{fixed non-zero message} ($2^{-126.3862}$ for HQC-1 and $2^{-255.5487}$ for HQC-5). Because Kirtchakov's bounds evaluate fixed-message tie-biased $\Pr[F]$ whereas our Section~\ref{sec:boss1} certifies the \emph{uniform-message} symmetric MDS Model~2 union bound ($2^{-128.3600}$ for HQC-1), the ordering $2^{-126.39} > 2^{-128.36}$ reflects fixed-message tie bias versus uniform-message averaging rather than a contradiction. To separate our original contributions clearly from~\cite{MTV25,Kirtchakov26}, this paper contributes: (i) a pure-kernel Lean~4 end-to-end deterministic three-way counterexample and unconditional RS uncorrectability theorem (46 audited declarations), (ii) the exact 1-WHT uniform-message inner failure probability $q_i(e_i) = 1 - 2^{-|H(e_i)|}$ covering arbitrary multi-way ties, (iii) the algebraic global-sum invariance proof and local intra-block secret-key spectrum $\Sintra$/$\Vintra$ ($R^2 = 0.7740$) together with key-conditioned rare-event $Q_1, Q_2, Q_3$ moments, 15-key OOS validation, and cross-key interaction with constructive legal RS codewords, and (iv) an independent zero-Fourier truncated-ring and bivariate-Chernoff interval certification method for Model~2.
+Mesnard, Tillich, and Vasseur~\cite{MTV25} (updated April 2026, PQCrypto~2026) analyzed the key-conditioned global syndrome-weight distribution in BIKE and HQC; our Section~\ref{sec:spectrum} reproduces their reported HQC-1 cross-key standard deviation (\texttt{10.5845} vs.\ \texttt{10.59}) and isolates the near-orthogonal local intra-block invariant $\Sintra$ that governs actual block-decoding failure dispersion. Independently, informal verification notes by Maino (\texttt{pq-verify}, October 2026) observed that HQC's first-peak tie-breaking breaks codeword translation symmetry, and Daniel Kirtchakov~\cite{Kirtchakov26} (\texttt{05oz/certify}, Part~Q, v0.21.1, December 2026) published fixed-message HQC Model~2 studies analyzing $a/127$ two-way tie bias and certifying Model~2 lower bounds on the concatenated event $F$ ($\ge t+1$ inner-block failures) under a \emph{fixed non-zero message} ($2^{-126.3862}$ for HQC-1 and $2^{-255.5487}$ for HQC-5). Because Kirtchakov's bounds evaluate fixed-message tie-biased $\Pr[F]$ whereas our Section~\ref{sec:boss1} certifies the \emph{uniform-message} symmetric MDS Model~2 union bound ($2^{-128.3600}$ for HQC-1), the ordering $2^{-126.39} > 2^{-128.36}$ reflects fixed-message tie bias versus uniform-message averaging rather than a contradiction. To separate our original contributions clearly from~\cite{MTV25,Kirtchakov26}, this paper contributes: (i) a pure-kernel Lean~4 end-to-end deterministic three-way counterexample, unconditional RS uncorrectability theorem, and key-conditioned variance/Cantelli/cross-block conservation theorems (51 audited declarations), (ii) the exact 1-WHT uniform-message inner failure probability $q_i(e_i) = 1 - 2^{-|H(e_i)|}$ covering arbitrary multi-way ties, (iii) the algebraic global-sum invariance proof and local intra-block secret-key spectrum $\Sintra$/$\Vintra$ ($R^2 = 0.7740$) together with key-conditioned rare-event $Q_1, Q_2, Q_3$ moments, 15-key OOS validation, and cross-key interaction with constructive legal RS codewords, and (iv) an independent zero-Fourier truncated-ring and bivariate-Chernoff interval certification method for Model~2.
 
 % ============================================================================
 \section{Preliminaries and HQC v5.1 Decoder Geometry}
@@ -412,6 +412,37 @@ $\Vintra(x, y)$ (exact hypergeom., ours) & $r = 1.0000$ & $0.7740$ ($\Delta R^2 
 
 Table~\ref{tab:mtv_cmp} confirms the algebraic prediction: our exact hypergeometric $\Vmtv$ reproduces MTV's reported HQC-1 cross-key standard deviation (\texttt{10.5845} vs.\ \texttt{10.59} in~\cite{MTV25}), is essentially uncorrelated with $\Vintra$ ($r = +0.0041$), and explains only $0.01\%$ of per-key inner-block DFR variance, whereas $\Sintra$ and $\Vintra$ explain $77.4\%$.
 
+\subsection{Key-Conditioned Variance, Cantelli Tail, and Cross-Block Conservation Theorems}
+To elevate $\Sintra$ from an empirical predictor to a rigorous key-conditioned framework, we prove three additional theorems in the Lean~4 kernel (\texttt{HqcDfr/KeySpectrum.lean}):
+
+\begin{theorem}[Key-Conditioned Block-Weight Variance and Monotonicity (\texttt{blockVar\_linear\_sIntra\_decomp}, \texttt{blockVar\_mono\_sIntra})]
+\label{thm:key_cond_var}
+If stationary intra-block lag covariances obey the first-order affine law $f(d) = \gamma_0 + \beta(A_x(d) + A_y(d))$ for $1 \le d < B$, then
+\[
+  \sum_{i=0}^{B-1} \sum_{j=0}^{B-1} f(|i - j|) = B f(0) + B(B - 1) \gamma_0 + 2 \beta\, \Sintra(x, y).
+\]
+In particular, for $\beta \ge 0$, $\Sintra(x_1, y_1) \le \Sintra(x_2, y_2)$ implies $\Var(W_b \mid x_1, y_1) \le \Var(W_b \mid x_2, y_2)$.
+\end{theorem}
+
+\begin{theorem}[Finite-Sample Cantelli Tail Bound and Variance Monotonicity (\texttt{cantelli\_finite\_tail\_le}, \texttt{cantelli\_bound\_mono\_var})]
+\label{thm:cantelli}
+For any nonempty finite sample space $\Omega$, any statistic $X : \Omega \to \Q$ with mean $\mu$ and variance $V$, and any margin $\delta > 0$,
+\[
+  \Pr[X - \mu \ge \delta] \le \frac{V}{V + \delta^2},
+\]
+which is monotone non-decreasing in $V \ge 0$. Combining Theorems~\ref{thm:key_cond_var} and~\ref{thm:cantelli} directly translates a KeyGen threshold $\Sintra(x, y) \le \tau$ into a computable key-conditioned block-tail upper bound.
+\end{theorem}
+
+\begin{theorem}[Negative Cross-Block Covariance Conservation (\texttt{fixed\_total\_weight\_crossBlock\_cov\_neg})]
+\label{thm:cross_cov}
+Conditioned on any fixed total truncated error weight $W_{\mathrm{tot}}$ (so $\sum_{b=0}^{n_1 - 1} W_b(\omega) = W_{\mathrm{tot}}$ for every $\omega \in \Omega$),
+\[
+  \sum_{b_1 = 0}^{n_1 - 1} \sum_{b_2 \neq b_1} \mathrm{Cov}(W_{b_1}, W_{b_2}) = -\sum_{b=0}^{n_1 - 1} \Var(W_b) \le 0.
+\]
+\end{theorem}
+
+Theorem~\ref{thm:cross_cov} provides a parameter-free algebraic explanation for why keys with higher $\Sintra$ (higher intra-block variance $\Var(W_b \mid x, y, W)$) necessarily induce strictly more negative average cross-block weight covariance $\overline{\mathrm{Cov}}(W_{b_1}, W_{b_2} \mid x, y, W) = -\frac{1}{n_1 - 1}\overline{\Var}(W_b \mid x, y, W)$ at fixed $W$, accounting for the predominantly sub-binomial $Q_2$ ratios observed in Table~\ref{tab:strat11}.
+
 % ============================================================================
 \section{Rare-Event Joint Moments and Out-of-Sample Validation}
 \label{sec:rare}
@@ -542,6 +573,21 @@ Table~\ref{tab:boss2_regimes} reveals two clean quantitative effects:
 The shifts in Table~\ref{tab:boss2_regimes} are inner-block 16th-power dispersion proxies at $W = 6454$. They must \emph{not} be added directly to the certified Model~2 uniform-message bound $-128.3600$ of Table~\ref{tab:boss1_cert} as proof of an actual outer $\RS[46,16,31]$ DFR breach.
 \end{remark}
 
+\subsection{Direct Cross-Block Conservation and Outer $\RS[46,16,31]$ Event $D$ vs.\ $F$}
+To validate Theorem~\ref{thm:cross_cov} empirically and directly observe outer Reed--Solomon Berlekamp--Massey failure (event $D$) without any 16th-power proxy, \texttt{scripts/exp\_step2\_outer\_rs\_d\_vs\_f.c} implements the full $\RS[46,16,31]$ Berlekamp--Massey, Chien, and Forney decoder (verified by 200 random 15-error KATs and a 16-parity $F \land \neg D$ witness). At fixed $W = 6454$, as $z(\Sintra)$ increases across three keys ($-2.49$, $+0.00$, $+7.09$), $\overline{\Var}(W_b \mid K, W)$ rises from $79.93$ to $87.39$ to $102.97$, while $\overline{\mathrm{Cov}}(W_{b_1}, W_{b_2} \mid K, W)$ becomes strictly more negative ($-1.776$, $-1.942$, $-2.288$), satisfying Theorem~\ref{thm:cross_cov} to $< 4 \times 10^{-10}$. Under elevated tilting ($W \approx 7105$, $2{,}000$ samples/key), literal 46-block outer $\RS$ decoding produces $0$ failures for $m = \texttt{00}\cdots\texttt{00}$ across all keys, $1, 1, 4$ failures for $m_{\mathrm{opt}}$, and $1, 3, 5$ failures for $m_{\mathrm{sa}}$ (a $5\times$ empirical jump from $z = -2.49$ to $z = +7.09$), with $15/15$ random high-weight $F$ events triggering actual outer failure $D$ ($\widehat{\Pr}[D \mid F] = 1.0000$).
+
+% ============================================================================
+\section{Model Verification Against SHAKE256 XOF and KeyGen Countermeasure}
+\label{sec:xof_verify}
+% ============================================================================
+
+To verify that our ideal fixed-weight algebraic model accurately reflects NIST HQC v5.1's actual XOF-driven key and ciphertext sampling, \texttt{scripts/exp\_step3\_xof\_model\_verify.c} implements self-contained FIPS~202 SHAKE256 (passing the official empty-input 32-byte KAT) together with HQC Spec~Algorithm~5 Fisher--Yates fixed-weight sampling (\texttt{vect\_set\_random\_fixed\_weight}):
+\begin{enumerate}
+  \item \textbf{XOF vs.\ ideal $\Sintra$ distribution ($10{,}000$ HQC-1 keys each).} SHAKE256 XOF yields $\mu = 36820.77, \sigma = 3001.88$ ($p_{95} = 42031, p_{99} = 44791$), versus ideal fixed-weight sampling $\mu = 36823.53, \sigma = 3018.75$ ($p_{95} = 42005, p_{99} = 44799$). The two-sample Kolmogorov--Smirnov statistic is $D = 0.01460 < 0.01921$ ($5\%$ critical threshold), confirming statistical indistinguishability.
+  \item \textbf{Analytical $\Vintra(x, y)$ vs.\ empirical XOF ciphertexts.} Across 6 XOF-sampled keys and $10{,}000$ XOF-sampled $(r_1, r_2, e_1)$ ciphertexts per key ($2.76$M $\dRM$ blocks), the exact hypergeometric analytical $\Vintra(x, y)$ matches empirical block-weight variance within a maximum relative error of $0.248\%$.
+  \item \textbf{Lightweight KeyGen $\Sintra$ rejection-sampling overhead.} Computing SHAKE256 XOF KeyGen plus $\Sintra(x, y)$ takes $15.5\,\mu\mathrm{s}$/key on Apple Silicon. Enforcing $z(\Sintra) \le +2.0$ incurs only a $3.18\%$ rejection rate ($3.28\%$ expected KeyGen overhead), while $z(\Sintra) \le +3.0$ incurs only $0.47\%$ overhead, providing a practically negligible weak-key filter.
+\end{enumerate}
+
 % ============================================================================
 \section{Limitations, Countermeasure Outlook, and Conclusion}
 \label{sec:conclusion}
@@ -563,17 +609,17 @@ Four concrete directions remain for future work:
 
 % ============================================================================
 \appendix
-\section{Inventory of 46 Pure-Kernel Audited Lean~4 Declarations}
+\section{Inventory of 51 Pure-Kernel Audited Lean~4 Declarations}
 \label{app:lean}
 % ============================================================================
 \sloppy
 
-Running \texttt{./scripts/audit.sh} verifies zero occurrences of \texttt{sorry}, \texttt{native\_decide}, \texttt{axiom}, or \texttt{admit} across all proof files, builds all 3,045 Lake jobs in Lean~\texttt{4.37.0-rc1}, and checks via \texttt{HqcDfr/CheckAxioms.lean} that every one of the 46 unique public declarations depends exclusively on \texttt{[propext, Classical.choice, Quot.sound]}:
+Running \texttt{./scripts/audit.sh} verifies zero occurrences of \texttt{sorry}, \texttt{native\_decide}, \texttt{axiom}, or \texttt{admit} across all proof files, builds all 3,045 Lake jobs in Lean~\texttt{4.37.0-rc1}, and checks via \texttt{HqcDfr/CheckAxioms.lean} that every one of the 51 unique public declarations depends exclusively on \texttt{[propext, Classical.choice, Quot.sound]}:
 \begin{itemize}
   \item \textbf{\texttt{HqcDfr/Core.lean} (12):} \texttt{overlapCount\_eq\_zero\_of\_gt\_w}, \texttt{prop\_6\_1\_1\_count\_sum}, \texttt{pTilde\_nonneg}, \texttt{pTilde\_le\_one}, \texttt{prop\_6\_1\_2\_sum\_one}, \texttt{pStar\_nonneg}, \texttt{pStar\_le\_one}, \texttt{prop\_6\_1\_3\_nonneg}, \texttt{vandermonde\_split}, \texttt{s\_minus\_le\_s\_plus}, \texttt{prop\_6\_1\_4\_vandermonde\_absorption}, \texttt{theorem\_6\_1\_binomial\_tail\_mono}.
   \item \textbf{\texttt{HqcDfr/Witness.lean} (17):} \texttt{systematic\_errors\_exceed\_degree\_uncorrectable}, \texttt{convBit\_append\_right}, \texttt{listBit\_shift}, \texttt{convBit\_shift\_cancel}, \texttt{witness\_weights\_valid}, \texttt{witness\_conv\_cancel}, \texttt{rsG\_has\_30\_roots}, \texttt{witness\_block\_masks\_weights}, \texttt{hqc1\_witness\_m0\_succeeds}, \texttt{hqc1\_witness\_m1\_fails}, \texttt{hqc1\_witness\_shifted\_m1\_succeeds}, \texttt{witness\_err1\_blocks\_eq}, \texttt{hqc1\_e2e\_m0\_succeeds}, \texttt{hqc1\_e2e\_m1\_fails}, \texttt{hqcErrBit\_shift\_all}, \texttt{witness\_errShift\_blocks\_eq}, \texttt{hqc1\_e2e\_shifted\_m1\_succeeds}.
   \item \textbf{\texttt{HqcDfr/MdsBound.lean} (5):} \texttt{indicator\_ge\_le\_choose}, \texttt{mdsInnerA\_le\_choose}, \texttt{mdsInnerA\_zero\_of\_lt\_half}, \texttt{coeff\_mul\_pow\_le\_eval}, \texttt{coeff\_le\_eval\_div\_pow}.
-  \item \textbf{\texttt{HqcDfr/KeySpectrum.lean} (12):} \texttt{block\_variance\_triangular\_sum}, \texttt{symmDiff\_card\_add\_two\_inter}, \texttt{pairBias\_mono\_autocorr}, \texttt{cyclic\_autocorr\_sum\_fixed\_weight}, \texttt{sIntra\_eq\_zero\_iff\_no\_intra\_collision}, \texttt{sIntra\_eq\_zero\_of\_no\_intra\_collision}, \texttt{odd\_rep\_walsh\_nonzero}, \texttt{odd\_rep\_walsh\_nonzero\_of\_h0\_zero}, \texttt{lt\_xor\_iff\_bit\_zero}, \texttt{bernoulli\_rat\_ineq}, \texttt{jensen\_pow\_avg\_le}, \texttt{jensen\_sq\_exact\_gap}.
+  \item \textbf{\texttt{HqcDfr/KeySpectrum.lean} (17):} \texttt{block\_variance\_triangular\_sum}, \texttt{symmDiff\_card\_add\_two\_inter}, \texttt{pairBias\_mono\_autocorr}, \texttt{cyclic\_autocorr\_sum\_fixed\_weight}, \texttt{sIntra\_eq\_zero\_iff\_no\_intra\_collision}, \texttt{sIntra\_eq\_zero\_of\_no\_intra\_collision}, \texttt{odd\_rep\_walsh\_nonzero}, \texttt{odd\_rep\_walsh\_nonzero\_of\_h0\_zero}, \texttt{lt\_xor\_iff\_bit\_zero}, \texttt{bernoulli\_rat\_ineq}, \texttt{jensen\_pow\_avg\_le}, \texttt{jensen\_sq\_exact\_gap}, \texttt{blockVar\_linear\_sIntra\_decomp}, \texttt{blockVar\_mono\_sIntra}, \texttt{cantelli\_finite\_tail\_le}, \texttt{cantelli\_bound\_mono\_var}, \texttt{fixed\_total\_weight\_crossBlock\_cov\_neg}.
 \end{itemize}
 
 \section{Reproducibility and Artifact Commands}
@@ -581,13 +627,15 @@ Running \texttt{./scripts/audit.sh} verifies zero occurrences of \texttt{sorry},
 
 All numerical tables and formal proofs in this manuscript are reproducible from the \texttt{hqc-dfr-lean} repository using the following commands:
 \begin{itemize}
-  \item \textbf{Lean~4 pure-kernel audit (Section~\ref{sec:witness}--\ref{sec:spectrum}):} \texttt{./scripts/audit.sh}
+  \item \textbf{Lean~4 pure-kernel audit (Sections~\ref{sec:witness}--\ref{sec:spectrum}):} \texttt{./scripts/audit.sh}
   \item \textbf{Exact 1-WHT differential check (Section~\ref{sec:walsh}):} \texttt{clang -O3 scripts/verify\_walsh\_q.c -lm -o /tmp/verify\_walsh\_q \&\& /tmp/verify\_walsh\_q}
   \item \textbf{Model~2 full-chain interval certificate (Section~\ref{sec:boss1}, pure-C fallback):} \texttt{clang -O3 -Wall -Wextra -frounding-math scripts/certify\_mds\_full\_interval.c -lm -o /tmp/certify\_mds\_full\_interval \&\& /tmp/certify\_mds\_full\_interval}
   \item \textbf{Model~2 full-chain interval certificate (Section~\ref{sec:boss1}, 128-bit MPFR mode):} \texttt{clang -O3 -Wall -Wextra -frounding-math -DUSE\_MPFR scripts/certify\_mds\_full\_interval.c -lmpfr -lgmp -lm -o /tmp/certify\_mds\_full\_interval\_mpfr \&\& /tmp/certify\_mds\_full\_interval\_mpfr}
   \item \textbf{MTV vs.\ $\Sintra$ comparison (Section~\ref{sec:spectrum}):} \texttt{clang -O3 scripts/exp\_priority1\_saddle\_mtv.c -lm -o /tmp/exp\_mtv \&\& /tmp/exp\_mtv}
   \item \textbf{Rare-event $Q_1, Q_2, Q_3$ and 15-key OOS (Section~\ref{sec:rare}):} \texttt{clang -O3 scripts/exp\_priority1\_saddle\_is.c -lm -o /tmp/exp\_is \&\& /tmp/exp\_is}
   \item \textbf{Constructive legal RS witnesses $m_{\mathrm{opt}}, m_{\mathrm{sa}}$ (Section~\ref{sec:boss2}):} \texttt{clang -O3 -Wall -Wextra scripts/exp\_boss2\_worst\_msg.c -lm -o /tmp/exp\_boss2 \&\& /tmp/exp\_boss2}
+  \item \textbf{Cross-block conservation and direct outer RS $D$ vs.\ $F$ (Section~\ref{sec:boss2}):} \texttt{clang -O3 -Wall -Wextra scripts/exp\_step2\_outer\_rs\_d\_vs\_f.c -lm -o /tmp/exp\_step2 \&\& /tmp/exp\_step2}
+  \item \textbf{SHAKE256 XOF model verification and KeyGen overhead (Section~\ref{sec:xof\_verify}):} \texttt{clang -O3 -Wall -Wextra scripts/exp\_step3\_xof\_model\_verify.c -lm -o /tmp/exp\_step3 \&\& /tmp/exp\_step3}
 \end{itemize}
 
 \end{document}

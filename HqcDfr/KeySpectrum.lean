@@ -615,8 +615,10 @@ theorem blockVar_linear_sIntra_decomp (n B : ℕ) (x y : Finset ℕ) (f : ℕ �
     push_cast
     rfl
   rw [hsum]
-  have htri := two_mul_sum_Ico_sub B
-  nlinarith
+  calc
+    (B : ℚ) * f 0 + 2 * ((∑ d ∈ Finset.Ico 1 B, ((B - d : ℕ) : ℚ)) * γ₀ + β * (sIntra n B x y : ℚ))
+      = (B : ℚ) * f 0 + (2 * ∑ d ∈ Finset.Ico 1 B, ((B - d : ℕ) : ℚ)) * γ₀ + 2 * β * (sIntra n B x y : ℚ) := by ring
+    _ = (B : ℚ) * f 0 + (B : ℚ) * ((B : ℚ) - 1) * γ₀ + 2 * β * (sIntra n B x y : ℚ) := by rw [two_mul_sum_Ico_sub]
 
 /-- **Key-Conditioned Weak-Key Variance Monotonicity**:
 Under `0 ≤ β`, any key pair `(x₁, y₁)` with `S_intra(x₁, y₁) ≤ S_intra(x₂, y₂)` has
@@ -682,12 +684,20 @@ theorem cantelli_finite_tail_le {ι : Type*} [DecidableEq ι] (Ω : Finset ι) (
     linarith
   rw [hsum_shift] at hA_le
   have hfrac : (V + t ^ 2) / (δ + t) ^ 2 = V / (V + δ ^ 2) := by
-    dsimp [t]
-    have hδ_ne : δ ≠ 0 := ne_of_gt hδ
-    have hdt_ne : δ + V / δ ≠ 0 := ne_of_gt hdt_pos
+    have hdt2_ne : (δ + t) ^ 2 ≠ 0 := ne_of_gt (pow_pos hdt_pos 2)
     have hden_ne : V + δ ^ 2 ≠ 0 := ne_of_gt hden_pos
-    field_simp [hδ_ne, hdt_ne, hden_ne]
-    ring
+    rw [div_eq_div_iff hdt2_ne hden_ne]
+    have hδ_ne : δ ≠ 0 := ne_of_gt hδ
+    have ht_mul : t * δ = V := div_mul_cancel₀ V hδ_ne
+    have hmul_eq : ((V + t ^ 2) * (V + δ ^ 2)) * δ ^ 2 = (V * (δ + t) ^ 2) * δ ^ 2 := by
+      calc
+        ((V + t ^ 2) * (V + δ ^ 2)) * δ ^ 2
+          = (V * δ ^ 2 + (t * δ) ^ 2) * (V + δ ^ 2) := by ring
+        _ = (V * δ ^ 2 + V ^ 2) * (V + δ ^ 2) := by rw [ht_mul]
+        _ = V * (δ ^ 2 + V) ^ 2 := by ring
+        _ = V * (δ ^ 2 + t * δ) ^ 2 := by rw [ht_mul]
+        _ = (V * (δ + t) ^ 2) * δ ^ 2 := by ring
+    exact mul_right_cancel₀ (pow_ne_zero 2 hδ_ne) hmul_eq
   rw [← hfrac]
   rw [div_le_div_iff₀ hcard_pos (pow_pos hdt_pos 2)]
   nlinarith
