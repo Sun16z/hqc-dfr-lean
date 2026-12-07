@@ -786,4 +786,136 @@ theorem fixed_total_weight_crossBlock_cov_neg {ι : Type*} (Ω : Finset ι) (hΩ
     nlinarith
   exact ⟨heq, by linarith⟩
 
+-- ===========================================================================
+-- 7. Exact Hypergeometric Bridge: V_intra(K) = C + 2β·S_intra(K) + R(K)
+-- ===========================================================================
+
+/-- Exact key-conditioned intra-block variance functional `V_intra(x, y)` induced by
+arbitrary per-lag overlap characteristic function `χ : ℕ → ℚ` (e.g. exact hypergeometric
+`E[(-1)^{z_0 + z_d} | overlap = c]` in HQC-1/3/5), with NO affine assumption. -/
+def vIntraExact (n B : ℕ) (x y : Finset ℕ) (γ0 χe1 μχ : ℚ) (χ : ℕ → ℚ) : ℚ :=
+  (B : ℚ) * γ0 +
+    2 * ∑ d ∈ Finset.Ico 1 B,
+      ((B - d : ℕ) : ℚ) *
+        ((χ (cyclicAutocorr n x d) * χ (cyclicAutocorr n y d) * χe1 - μχ ^ 2) / 4)
+
+/-- Exact nonlinear remainder `ρ(c) = χ(c) - (χ(0) + (χ(1) - χ(0)) * c)` (vanishes at `c = 0, 1`). -/
+def chiNonlinearRem (χ : ℕ → ℚ) (c : ℕ) : ℚ :=
+  χ c - (χ 0 + (χ 1 - χ 0) * (c : ℚ))
+
+/-- Exact pairwise product remainder `χ(cx)*χ(cy) - (χ(0)^2 + χ(0)*(χ(1)-χ(0))*(cx + cy))`. -/
+def pairProdRem (χ : ℕ → ℚ) (cx cy : ℕ) : ℚ :=
+  let χ0 := χ 0
+  let δ1 := χ 1 - χ 0
+  let rx := chiNonlinearRem χ cx
+  let ry := chiNonlinearRem χ cy
+  δ1 ^ 2 * (cx : ℚ) * (cy : ℚ) +
+    (χ0 + δ1 * (cy : ℚ)) * rx +
+    (χ0 + δ1 * (cx : ℚ)) * ry +
+    rx * ry
+
+/-- Exact key-level nonlinear remainder `R(x, y)` separating `V_intra(x, y)` from its
+linear `S_intra(x, y)` projection. -/
+def vIntraRemainder (n B : ℕ) (x y : Finset ℕ) (χe1 : ℚ) (χ : ℕ → ℚ) : ℚ :=
+  (χe1 / 2) * ∑ d ∈ Finset.Ico 1 B,
+    ((B - d : ℕ) : ℚ) * pairProdRem χ (cyclicAutocorr n x d) (cyclicAutocorr n y d)
+
+private lemma pairProd_exact_decomp (χ : ℕ → ℚ) (cx cy : ℕ) :
+    χ cx * χ cy =
+      χ 0 ^ 2 + χ 0 * (χ 1 - χ 0) * ((cx + cy : ℕ) : ℚ) + pairProdRem χ cx cy := by
+  unfold pairProdRem chiNonlinearRem
+  push_cast
+  ring
+
+/-- **Exact Hypergeometric Bridge Theorem (`V_intra = C + 2β·S_intra + R`)**:
+Without assuming an affine covariance model, the exact key-conditioned block-weight
+variance decomposes identically into a key-independent constant `C_exact`, the linear
+`S_intra` term `2 * β_exact * S_intra(x, y)` with `β_exact = χe1 * χ(0) * (χ(1) - χ(0)) / 4`,
+and the explicit quadratic/nonlinear remainder `vIntraRemainder`. -/
+theorem vIntra_exact_affine_bridge (n B : ℕ) (x y : Finset ℕ) (γ0 χe1 μχ : ℚ) (χ : ℕ → ℚ) :
+    vIntraExact n B x y γ0 χe1 μχ χ =
+      ((B : ℚ) * γ0 + (B : ℚ) * ((B : ℚ) - 1) * ((χ 0 ^ 2 * χe1 - μχ ^ 2) / 4)) +
+      2 * (χe1 * χ 0 * (χ 1 - χ 0) / 4) * (sIntra n B x y : ℚ) +
+      vIntraRemainder n B x y χe1 χ := by
+  unfold vIntraExact vIntraRemainder
+  have hterm : ∀ d ∈ Finset.Ico 1 B,
+      ((B - d : ℕ) : ℚ) *
+        ((χ (cyclicAutocorr n x d) * χ (cyclicAutocorr n y d) * χe1 - μχ ^ 2) / 4) =
+      ((B - d : ℕ) : ℚ) * ((χ 0 ^ 2 * χe1 - μχ ^ 2) / 4) +
+      (χe1 * χ 0 * (χ 1 - χ 0) / 4) *
+        (((B - d) * (cyclicAutocorr n x d + cyclicAutocorr n y d) : ℕ) : ℚ) +
+      (χe1 / 4) * (((B - d : ℕ) : ℚ) *
+        pairProdRem χ (cyclicAutocorr n x d) (cyclicAutocorr n y d)) := by
+    intro d _
+    rw [pairProd_exact_decomp]
+    push_cast
+    ring
+  rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, Finset.sum_add_distrib,
+      ← Finset.sum_mul, ← Finset.mul_sum, ← Finset.mul_sum]
+  have hs : ∑ d ∈ Finset.Ico 1 B,
+      (((B - d) * (cyclicAutocorr n x d + cyclicAutocorr n y d) : ℕ) : ℚ) =
+      (sIntra n B x y : ℚ) := by
+    unfold sIntra
+    push_cast
+    rfl
+  rw [hs]
+  set S1 : ℚ := ∑ d ∈ Finset.Ico 1 B, ((B - d : ℕ) : ℚ)
+  set Srem : ℚ := ∑ d ∈ Finset.Ico 1 B,
+      ((B - d : ℕ) : ℚ) * pairProdRem χ (cyclicAutocorr n x d) (cyclicAutocorr n y d)
+  have htri : 2 * S1 = (B : ℚ) * ((B : ℚ) - 1) := two_mul_sum_Ico_sub B
+  calc
+    (B : ℚ) * γ0 +
+        2 * (S1 * ((χ 0 ^ 2 * χe1 - μχ ^ 2) / 4) +
+             χe1 * χ 0 * (χ 1 - χ 0) / 4 * (sIntra n B x y : ℚ) +
+             χe1 / 4 * Srem)
+      = (B : ℚ) * γ0 + (2 * S1) * ((χ 0 ^ 2 * χe1 - μχ ^ 2) / 4) +
+          2 * (χe1 * χ 0 * (χ 1 - χ 0) / 4) * (sIntra n B x y : ℚ) +
+          (χe1 / 2) * Srem := by ring
+    _ = ((B : ℚ) * γ0 + (B : ℚ) * ((B : ℚ) - 1) * ((χ 0 ^ 2 * χe1 - μχ ^ 2) / 4)) +
+          2 * (χe1 * χ 0 * (χ 1 - χ 0) / 4) * (sIntra n B x y : ℚ) +
+          (χe1 / 2) * Srem := by rw [htri]
+
+/-- **Certified Remainder Envelope (`|R(x, y)| ≤ ε(x, y)`)**:
+Any nonnegative per-lag bound `|pairProdRem χ cx cy| ≤ η cx cy` yields an explicit
+key-conditioned remainder envelope `ε(x, y)` on `|vIntraRemainder|`. -/
+theorem vIntra_remainder_abs_le (n B : ℕ) (x y : Finset ℕ) (χe1 : ℚ) (hχe1 : 0 ≤ χe1)
+    (χ : ℕ → ℚ) (η : ℕ → ℕ → ℚ)
+    (hη : ∀ d ∈ Finset.Ico 1 B,
+      |pairProdRem χ (cyclicAutocorr n x d) (cyclicAutocorr n y d)| ≤
+        η (cyclicAutocorr n x d) (cyclicAutocorr n y d)) :
+    |vIntraRemainder n B x y χe1 χ| ≤
+      (χe1 / 2) * ∑ d ∈ Finset.Ico 1 B,
+        ((B - d : ℕ) : ℚ) * η (cyclicAutocorr n x d) (cyclicAutocorr n y d) := by
+  unfold vIntraRemainder
+  rw [abs_mul, abs_of_nonneg (by linarith : (0 : ℚ) ≤ χe1 / 2)]
+  refine mul_le_mul_of_nonneg_left ?_ (by linarith)
+  calc
+    |∑ d ∈ Finset.Ico 1 B,
+        ((B - d : ℕ) : ℚ) * pairProdRem χ (cyclicAutocorr n x d) (cyclicAutocorr n y d)|
+      ≤ ∑ d ∈ Finset.Ico 1 B,
+          |((B - d : ℕ) : ℚ) * pairProdRem χ (cyclicAutocorr n x d) (cyclicAutocorr n y d)| :=
+        Finset.abs_sum_le_sum_abs _ _
+    _ ≤ ∑ d ∈ Finset.Ico 1 B,
+          ((B - d : ℕ) : ℚ) * η (cyclicAutocorr n x d) (cyclicAutocorr n y d) := by
+        refine Finset.sum_le_sum fun d hd => ?_
+        rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg _)]
+        exact mul_le_mul_of_nonneg_left (hη d hd) (Nat.cast_nonneg _)
+
+/-- **Strict Key-Ranking Sufficient Condition (`2β(S₂ - S₁) > ε₁ + ε₂ → V_intra(K₁) < V_intra(K₂)`)**:
+Whenever two keys `K₁, K₂` satisfy `|R(K₁)| ≤ ε₁` and `|R(K₂)| ≤ ε₂` and their `S_intra`
+separation exceeds the combined remainder envelopes, the true hypergeometric block-weight
+variance `V_intra` is strictly ordered without assuming an affine covariance law. -/
+theorem vIntra_strict_ranking_of_sIntra_gap (n B : ℕ) (x₁ y₁ x₂ y₂ : Finset ℕ)
+    (γ0 χe1 μχ : ℚ) (χ : ℕ → ℚ) (ε₁ ε₂ : ℚ)
+    (h1 : |vIntraRemainder n B x₁ y₁ χe1 χ| ≤ ε₁)
+    (h2 : |vIntraRemainder n B x₂ y₂ χe1 χ| ≤ ε₂)
+    (hgap : ε₁ + ε₂ <
+      2 * (χe1 * χ 0 * (χ 1 - χ 0) / 4) * ((sIntra n B x₂ y₂ : ℚ) - (sIntra n B x₁ y₁ : ℚ))) :
+    vIntraExact n B x₁ y₁ γ0 χe1 μχ χ < vIntraExact n B x₂ y₂ γ0 χe1 μχ χ := by
+  rw [vIntra_exact_affine_bridge n B x₁ y₁ γ0 χe1 μχ χ,
+      vIntra_exact_affine_bridge n B x₂ y₂ γ0 χe1 μχ χ]
+  have ⟨h1l, h1u⟩ := abs_le.mp h1
+  have ⟨h2l, h2u⟩ := abs_le.mp h2
+  linarith
+
 end HqcDfr

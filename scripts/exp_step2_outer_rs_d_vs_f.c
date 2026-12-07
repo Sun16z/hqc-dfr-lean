@@ -1,17 +1,14 @@
 /*
- * Step 2: Direct Verification of Negative Cross-Block Covariance Conservation &
- *         True Outer RS[46, 16, 31] Berlekamp-Massey Failure Event D vs Event F (HQC-1).
+ * Step 2 (Red-Team Hardened v2): Fixed-W Cross-Block Covariance Conservation &
+ *        Tilted-Distribution Outer RS[46, 16, 31] Exploratory Audit (Self-Contained BM Decoder).
  *
- * 1. Startup KAT: verifies RS[46,16,31] encoder + Berlekamp-Massey + Chien + Forney decoder
- *    against HqcDfr/Witness.lean's verified msg1 codeword (0/30 syndromes, exact recovery of
- *    up to 15 random byte errors, and exact failure on 16 systematic errors).
- * 2. Cross-Block Covariance Conservation at fixed W = 6454: directly measures
- *      sum_b Var(W_b | K, W)  and  sum_{b != b'} Cov(W_b, W_{b'} | K, W)
- *    across low-z, median-z, and extreme high-z keys, verifying exact conservation
- *      sum_{b != b'} Cov(W_b, W_{b'}) = -sum_b Var(W_b) < 0.
- * 3. Direct 46-block outer RS decoding (Event F: >=16 block errors vs Event D: RS failure)
- *    at elevated weight W in [6650, 6850] across m=00..00, m_opt (79.32%), and m_sa (82.32%)
- *    on low-z vs high-z keys, directly comparing Pr[D] and Pr[D | F] without 16th-power proxy.
+ * Fixes Round-3 Red-Team P1 findings:
+ *   - Explicitly labels Part B as a lambda=0.35 tilted-distribution exploratory experiment
+ *     (reporting exact min_W, mean_W, max_W of all retained states and of triggered events).
+ *   - Explicitly tracks DISTINCT retained MCMC states triggering any Event F separately
+ *     from message-specific Event F/D occurrences.
+ *   - Clearly states that out-of-radius (>=16 errors) equivalence with the official NIST C
+ *     reference RS decoder remains future work.
  *
  * Compile: clang -O3 -Wall -Wextra scripts/exp_step2_outer_rs_d_vs_f.c -lm -o /tmp/exp_step2_outer_rs_d_vs_f
  */
@@ -323,7 +320,7 @@ int main(void) {
     }
 
     printf("============================================================================================================\n");
-    printf("Step 2: Cross-Block Covariance Conservation (W=6454) & Direct Outer RS[46,16,31] Event D vs F (W in [6650,6850])\n");
+    printf("Step 2 (v2): Cross-Block Conservation (W=6454) & Tilted (lambda=0.35) Outer RS[46,16,31] Exploratory Audit\n");
     printf("RS[46,16,31] Codec KAT (200x 15-error recovery + 16-parity F&!D witness): PASS\n");
     printf("============================================================================================================\n");
 
@@ -408,15 +405,16 @@ int main(void) {
                fabs(sum_var + sum_cov_off), sum_var / HQC_N1, sum_cov_off / (HQC_N1 * (HQC_N1 - 1)));
     }
 
-    /* PART B: Direct full 46-block outer RS[46,16,31] Event F (>=16 errors) vs Event D (BM failure)
-       at high-stress tilted window W in [7150, 7350] where >=16 block failures occur directly! */
-    printf("\nPART B: DIRECT FULL 46-BLOCK OUTER RS[46,16,31] DECODING AT W in [7150, 7350] (NO 16th-POWER PROXY)\n");
-    printf("Key        | z-score | Regime | Samples | Event F (>=16) | Event D (RS Fail) | Pr[F]      | Pr[D]      | Pr[D|F]\n");
-    printf("-----------+---------+--------+---------+----------------+-------------------+------------+------------+--------\n");
+    /* PART B: Tilted-distribution (lambda=0.35) exploratory outer RS decoding (self-contained BM decoder) */
+    printf("\nPART B: TILTED-DISTRIBUTION (lambda=0.35) OUTER RS[46,16,31] EXPLORATORY COUNTS (SELF-CONTAINED DECODER)\n");
+    printf("Key        | z-score | Regime | Retained (W_mean [min,max]) | F_occ | D_occ | Distinct_F_States\n");
+    printf("-----------+---------+--------+-----------------------------+-------+-------+------------------\n");
 
     const uint8_t *msgs[3] = {msg0, msg_opt, msg_sa};
     const uint8_t *cws[3]  = {cw0,  cw_opt,  cw_sa};
     const char *rnames[3]  = {"m=00..", "m_opt ", "m_sa  "};
+    long long total_distinct_F_states = 0, total_F_occ = 0, total_D_occ = 0;
+    int ev_W_min = 999999, ev_W_max = 0;
 
     for (int k = 0; k < 3; k++) {
         Rng crng; rng_seed(&crng, 0x99000000ULL + (uint64_t)k);
@@ -435,9 +433,10 @@ int main(void) {
         for (int i = 0; i < HQC_WE; i++) err[e1[i] >> 6] ^= (1ULL << (e1[i] & 63));
         int W_cur = 0; for (int b = 0; b < HQC_N1 * 6; b++) W_cur += __builtin_popcountll(err[b]);
 
-        long long n_win = 0, cnt_F[3] = {0}, cnt_D[3] = {0};
+        long long n_win = 0, cnt_F[3] = {0}, cnt_D[3] = {0}, key_distinct_F = 0;
         double sum_W_hi = 0.0;
-        const double LAM_HI = 0.35; /* elevates W so >=16 block failures occur directly */
+        int W_min_k = 999999, W_max_k = 0;
+        const double LAM_HI = 0.35;
         for (long long step = 0; step < 8000 + 2000 * 120; step++) {
             int which = (int)rand_bounded(&crng, 11), delta = 0;
             if (which < 5) {
@@ -465,6 +464,9 @@ int main(void) {
             if (step >= 8000 && ((step - 8000) % 120 == 0)) {
                 n_win++;
                 sum_W_hi += (double)W_cur;
+                if (W_cur < W_min_k) W_min_k = W_cur;
+                if (W_cur > W_max_k) W_max_k = W_cur;
+                int any_F = 0;
                 for (int rg = 0; rg < 3; rg++) {
                     uint8_t recv[HQC_N1], dec[HQC_K1];
                     int n_err = 0;
@@ -473,22 +475,28 @@ int main(void) {
                         if (recv[b] != cws[rg][b]) n_err++;
                     }
                     if (n_err >= 16) {
-                        cnt_F[rg]++;
+                        any_F = 1;
+                        cnt_F[rg]++; total_F_occ++;
                         rs_decode(recv, dec);
-                        if (memcmp(dec, msgs[rg], HQC_K1) != 0) cnt_D[rg]++;
+                        if (memcmp(dec, msgs[rg], HQC_K1) != 0) { cnt_D[rg]++; total_D_occ++; }
                     }
+                }
+                if (any_F) {
+                    key_distinct_F++; total_distinct_F_states++;
+                    if (W_cur < ev_W_min) ev_W_min = W_cur;
+                    if (W_cur > ev_W_max) ev_W_max = W_cur;
                 }
             }
         }
         double mean_W_hi = sum_W_hi / (double)n_win;
         for (int rg = 0; rg < 3; rg++) {
-            double pf = (n_win > 0) ? (double)cnt_F[rg] / (double)n_win : 0.0;
-            double pd = (n_win > 0) ? (double)cnt_D[rg] / (double)n_win : 0.0;
-            double pdf = (cnt_F[rg] > 0) ? (double)cnt_D[rg] / (double)cnt_F[rg] : 0.0;
-            printf("%-10s | %+7.2f | %-6s | %4lld (W=%.0f) | %10lld | %13lld | %.4e | %.4e | %6.4f\n",
-                   knames[k], (kS[k] - mu) / sd, rnames[rg], n_win, mean_W_hi, cnt_F[rg], cnt_D[rg], pf, pd, pdf);
+            printf("%-10s | %+7.2f | %-6s | %4lld (%.0f [%d,%d])     | %5lld | %5lld | %lld (key total)\n",
+                   knames[k], (kS[k] - mu) / sd, rnames[rg], n_win, mean_W_hi, W_min_k, W_max_k,
+                   cnt_F[rg], cnt_D[rg], key_distinct_F);
         }
     }
+    printf("Summary: %lld message-specific F occurrences (%lld D) across %lld distinct retained MCMC states (event W in [%d, %d]).\n",
+           total_F_occ, total_D_occ, total_distinct_F_states, ev_W_min, ev_W_max);
     printf("============================================================================================================\n");
     return 0;
 }
