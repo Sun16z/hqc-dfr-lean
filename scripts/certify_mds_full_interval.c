@@ -50,32 +50,26 @@
 
 #ifdef USE_MPFR
 #include <mpfr.h>
-/* 128-bit correctly-rounded MPFR transcendental bounds -> exact directed double */
+/* Correctly-rounded 53-bit IEEE-754 MPFR transcendental bounds (zero per-call malloc/free) */
+static mpfr_t g_mx, g_mr;
+static void mpfr_scratch_init(void) { mpfr_init2(g_mx, 53); mpfr_init2(g_mr, 53); }
+static void mpfr_scratch_clear(void) { mpfr_clear(g_mx); mpfr_clear(g_mr); }
+
 static inline double log_hi(double x) {
-    mpfr_t mx, mr;
-    mpfr_init2(mx, 128); mpfr_init2(mr, 128);
-    mpfr_set_d(mx, x, MPFR_RNDN);
-    mpfr_log(mr, mx, MPFR_RNDU);
-    double r = mpfr_get_d(mr, MPFR_RNDU);
-    mpfr_clear(mx); mpfr_clear(mr);
-    return r;
+    mpfr_set_d(g_mx, x, MPFR_RNDN);
+    mpfr_log(g_mr, g_mx, MPFR_RNDU);
+    return mpfr_get_d(g_mr, MPFR_RNDU);
 }
 static inline double log_lo(double x) {
-    mpfr_t mx, mr;
-    mpfr_init2(mx, 128); mpfr_init2(mr, 128);
-    mpfr_set_d(mx, x, MPFR_RNDN);
-    mpfr_log(mr, mx, MPFR_RNDD);
-    double r = mpfr_get_d(mr, MPFR_RNDD);
-    mpfr_clear(mx); mpfr_clear(mr);
-    return r;
+    mpfr_set_d(g_mx, x, MPFR_RNDN);
+    mpfr_log(g_mr, g_mx, MPFR_RNDD);
+    return mpfr_get_d(g_mr, MPFR_RNDD);
 }
 static inline double exp_hi(double x) {
-    mpfr_t mx, mr;
-    mpfr_init2(mx, 128); mpfr_init2(mr, 128);
-    mpfr_set_d(mx, x, MPFR_RNDN);
-    mpfr_exp(mr, mx, MPFR_RNDU);
-    double r = mpfr_get_d(mr, MPFR_RNDU);
-    mpfr_clear(mx); mpfr_clear(mr);
+    if (x < -745.0) return nextafter(0.0, INFINITY);
+    mpfr_set_d(g_mx, x, MPFR_RNDN);
+    mpfr_exp(g_mr, g_mx, MPFR_RNDU);
+    double r = mpfr_get_d(g_mr, MPFR_RNDU);
     return (r > 0.0) ? r : nextafter(0.0, INFINITY);
 }
 #else
@@ -108,16 +102,7 @@ static inline double exp_hi(double x) {
 }
 #endif
 
-/* Fast batched helper: caller guarantees FE_TONEAREST is already active (or USE_MPFR) */
-static inline double exp_hi_in_nearest(double x) {
-#ifdef USE_MPFR
-    return exp_hi(x);
-#else
-    if (x < -745.0) return nextafter(0.0, INFINITY);
-    double v = exp(x);
-    return nextafter(nextafter(v, INFINITY), INFINITY);
-#endif
-}
+/* (Stage 4a uses exact integer-ratio hypergeometric recurrence under FE_UPWARD) */
 
 static double *lg_lo = NULL, *lg_hi = NULL;
 static int max_fact = 0;
@@ -508,17 +493,16 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
     double *lc_nb_lo = (double *)malloc((size_t)(n + 1) * sizeof(double));
     for (int b = m_lo; b <= m_hi; b += 2) lc_nb_lo[b] = lcomb_lo(n, b);
 
-    int *w_buf = (int *)malloc((size_t)(n + 1) * sizeof(int));
-    double *lpi_buf = (double *)malloc((size_t)(n + 1) * sizeof(double));
     fesetround(FE_UPWARD);
     double eps_t12_skip = 0.0;
     const double exp_m700_hi = exp_hi(-700.0);
 
     for (int a = m_lo; a <= m_hi; a += 2) {
         double pa = pr_t_hi[a];
-        if (pa <= 1e-300) { eps_t12_skip += pa; continue; }
-        for (int b = m_lo; b <= m_hi; b += 2) {
-            double pab = pa * pr_t_hi[b];
+        if (pa <= 1e-300) { eps_t12_skip += 2.0 * pa; continue; }
+        for (int b = a; b <= m_hi; b += 2) {
+            double mult = (b == a) ? 1.0 : 2.0;
+            double pab = mult * (pa * pr_t_hi[b]);
             if (pab <= 1e-300) { eps_t12_skip += pab; continue; }
             double den_lo = lc_nb_lo[b];
             int i_lo = (a + b - n > 0) ? (a + b - n) : 0, i_hi = (a < b) ? a : b;
@@ -526,42 +510,43 @@ static void certify_full_instance(const char *name, int n, int n1, int r_thr, in
             if (i_pk < i_lo) i_pk = i_lo;
             if (i_pk > i_hi) i_pk = i_hi;
 
-            int n_batch = 0;
-            for (int dir = -1; dir <= 1; dir += 2) {
-                int i = (dir == -1) ? i_pk : (i_pk + 1);
-                while (i >= i_lo && i <= i_hi) {
-                    double lpi = lcomb_hi_fast(a, i) + lcomb_hi_fast(n - a, b - i) - den_lo;
-                    /* Check exact algebraic hypergeometric monotonicity before any early exit */
-                    int mono_ok = (dir == 1)
-                        ? ((int64_t)(a - i) * (int64_t)(b - i) <= (int64_t)(i + 1) * (int64_t)(n - a - b + i + 1))
-                        : ((int64_t)i * (int64_t)(n - a - b + i) <= (int64_t)(a - i + 1) * (int64_t)(b - i + 1));
-                    if (lpi < -700.0) {
-                        if (mono_ok) {
-                            int rem_cnt = (dir == 1) ? (i_hi - i + 1) : (i - i_lo + 1);
-                            eps_t12_skip += (double)rem_cnt * pab * exp_m700_hi;
-                            break;
-                        } else {
-                            eps_t12_skip += pab * exp_m700_hi;
-                            i += dir;
-                            continue;
-                        }
-                    }
-                    w_buf[n_batch] = a + b - 2 * i;
-                    lpi_buf[n_batch] = lpi;
-                    n_batch++;
-                    i += dir;
+            /* Single exp_hi() at peak i_pk, then exact integer-ratio recurrence under FE_UPWARD.
+             * Since n <= 57637, all products num_i, den_i < 2^32 are exact in IEEE-754 double. */
+            double lpk = lcomb_hi_fast(a, i_pk) + lcomb_hi_fast(n - a, b - i_pk) - den_lo;
+            double pk_hi = (lpk < -700.0) ? exp_m700_hi : exp_hi(lpk);
+            fesetround(FE_UPWARD);
+            pr_t12_hi[a + b - 2 * i_pk] += pab * pk_hi;
+
+            /* Right branch: i = i_pk + 1 .. i_hi */
+            double p_cur = pk_hi;
+            for (int i = i_pk; i < i_hi; i++) {
+                int64_t num_i = (int64_t)(a - i) * (int64_t)(b - i);
+                int64_t den_i = (int64_t)(i + 1) * (int64_t)(n - a - b + i + 1);
+                p_cur = (p_cur * (double)num_i) / (double)den_i;
+                if (p_cur <= 1e-300 && num_i <= den_i) {
+                    int rem_cnt = i_hi - i;
+                    eps_t12_skip += (double)rem_cnt * (pab * p_cur);
+                    break;
                 }
+                pr_t12_hi[a + b - 2 * (i + 1)] += pab * p_cur;
             }
-            if (n_batch > 0) {
-                /* Batch exp_hi in FE_TONEAREST to avoid inner-loop fesetround pipeline flushes */
-                fesetround(FE_TONEAREST);
-                for (int t = 0; t < n_batch; t++) lpi_buf[t] = exp_hi_in_nearest(lpi_buf[t]);
-                fesetround(FE_UPWARD);
-                for (int t = 0; t < n_batch; t++) pr_t12_hi[w_buf[t]] += pab * lpi_buf[t];
+
+            /* Left branch: i = i_pk - 1 .. i_lo */
+            p_cur = pk_hi;
+            for (int i = i_pk; i > i_lo; i--) {
+                int64_t num_i = (int64_t)i * (int64_t)(n - a - b + i);
+                int64_t den_i = (int64_t)(a - i + 1) * (int64_t)(b - i + 1);
+                p_cur = (p_cur * (double)num_i) / (double)den_i;
+                if (p_cur <= 1e-300 && num_i <= den_i) {
+                    int rem_cnt = i - i_lo;
+                    eps_t12_skip += (double)rem_cnt * (pab * p_cur);
+                    break;
+                }
+                pr_t12_hi[a + b - 2 * (i - 1)] += pab * p_cur;
             }
         }
     }
-    free(w_buf); free(lpi_buf); free(lc_nb_lo);
+    free(lc_nb_lo);
 
     /* Stage 4b: add e (weight we) */
     double *pr_ep_hi = (double *)calloc((size_t)(n + 1), sizeof(double));
@@ -732,18 +717,25 @@ int main(void) {
     volatile double prod = tiny * tiny;
     assert(prod > 0.0);
     fesetround(FE_TONEAREST);
+#ifdef USE_MPFR
+    mpfr_scratch_init();
+#endif
 
     printf("====================================================================================================================\n");
 #ifdef USE_MPFR
-    printf("Boss #1 (Red-Team Hardened v2.1, 128-bit MPFR Mode): Full-Chain Interval Certificate\n");
+    printf("Boss #1 (Red-Team Hardened v2.2, Correctly-Rounded MPFR Mode): Full-Chain Interval Certificate\n");
 #else
-    printf("Boss #1 (Red-Team Hardened v2.1, FE_TONEAREST-Guarded 2-ULP Fallback): Full-Chain Interval Certificate\n");
+    printf("Boss #1 (Red-Team Hardened v2.2, FE_TONEAREST-Guarded 2-ULP Fallback): Full-Chain Interval Certificate\n");
 #endif
     printf("====================================================================================================================\n");
+    fflush(stdout);
     /* Note: HQC v5.1 Table 8 lists DFR target < 2^-127 for HQC-1 (security parameter lambda = 128) */
     certify_full_instance("HQC-1", 17669, 46, 16, 384, 192,  67,  76,  76, 0.3449351135,  520, 128);
     certify_full_instance("HQC-3", 35851, 56, 17, 640, 320, 101, 114, 114, 0.3635655854,  880, 192);
     certify_full_instance("HQC-5", 57637, 90, 30, 640, 320, 132, 150, 150, 0.3749734313, 1280, 256);
     printf("====================================================================================================================\n");
+#ifdef USE_MPFR
+    mpfr_scratch_clear();
+#endif
     return 0;
 }
