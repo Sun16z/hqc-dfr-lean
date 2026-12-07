@@ -325,10 +325,23 @@ static double chernoff_m_tail_hi(int n, int s, int deg, const double *h_hi,
     return exp_hi(log_bound_hi);
 }
 
-/* Compute certified [log_A_hi] for MDS uniform-message inner bound */
+/* Tie-term coefficient of Lemma 5.1.
+ * Uniform message (default): each tying codeword costs 1/2, so 254/2 = 127.
+ * -DWORST_MSG: for ANY fixed outer codeword byte c, block failure requires some
+ * other dRM codeword at distance <= wt(e), so f_c(e) <= |S(e)| + |T(e)| pointwise;
+ * the tie coefficient becomes 254. Since A^(c)_j <= A^wc_j for every c and all
+ * generating-function coefficients are nonnegative, the resulting Model 2 bound
+ * holds for every fixed message m (no MDS uniformity step needed). */
+#ifdef WORST_MSG
+#define TIE_COEFF 254.0
+#else
+#define TIE_COEFF 127.0
+#endif
+
+/* Compute certified [log_A_hi] for MDS inner bound (uniform or worst-case message) */
 static void compute_mds_A_hi(int B, int d, double *log_A_hi) {
     int h = d / 2;
-    double l127_hi = log_hi(127.0);
+    double l127_hi = log_hi(TIE_COEFF);
     double l254_hi = log_hi(254.0);
     for (int j = 0; j <= B; j++) {
         double lcap_hi = lcomb_hi(B, j);
@@ -726,6 +739,11 @@ int main(void) {
     printf("Boss #1 (Red-Team Hardened v2.2, Correctly-Rounded MPFR Mode): Full-Chain Interval Certificate\n");
 #else
     printf("Boss #1 (Red-Team Hardened v2.2, FE_TONEAREST-Guarded 2-ULP Fallback): Full-Chain Interval Certificate\n");
+#endif
+#ifdef WORST_MSG
+    printf("MODE: WORST-CASE FIXED MESSAGE (tie coefficient 254; bound holds for every m)\n");
+#else
+    printf("MODE: UNIFORM MESSAGE (tie coefficient 127)\n");
 #endif
     printf("====================================================================================================================\n");
     fflush(stdout);
