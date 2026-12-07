@@ -13,3 +13,6 @@ scripts/exp_priority1_saddle_is
 scripts/verify_walsh_q
 docs/hqc_specifications_2026_10_12.pdf
 docs/sec6_1_extract.txt
+
+# build artifact (regenerated from paper/main.tex)
+paper/main.pdf
