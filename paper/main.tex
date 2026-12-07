@@ -12,7 +12,7 @@
 % titles and Appendix A): allow line breaks after underscores and relax spacing.
 \emergencystretch=3em
 \Urlmuskip=0mu plus 1mu\relax
-\renewcommand{\_}{\textunderscore\allowbreak}
+\DeclareRobustCommand{\_}{\ifmmode\text{\textunderscore}\else\textunderscore\allowbreak\fi}
 \AtBeginDocument{\sloppy}
 
 \newtheorem{theorem}{Theorem}[section]
