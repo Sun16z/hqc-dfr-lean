@@ -14,9 +14,7 @@
  *      self-contained RS[46,16,31] codec on m_0, m_1, m_opt, m_sa, 500 random
  *      15-error codewords, 500 random 16..20-error codewords, and the 16-parity
  *      F & !D witness.
- *   3. Official reed_muller_encode / reed_muller_decode vs our project's dRM
- *      decoder on 5,000 random/tie-heavy blocks.
- *   4. Official full hqc_pke_keygen() (including hash_i, vect_set_random(h),
+ *   3. Official full hqc_pke_keygen() (including hash_i, vect_set_random(h),
  *      vect_mul(s, y, h), vect_add) real latency and S_intra rejection-sampling
  *      overhead (z <= +2.0 and z <= +3.0) across 5,000 full official KeyGens.
  */
