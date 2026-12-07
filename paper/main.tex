@@ -485,7 +485,7 @@ Theorem~\ref{thm:cross_cov} proves parameter-free that on any fixed-$W$ conditio
 
 At the Model~2 maximizer $\widehat{W}^\star = 6454$ ($+6.61\sigma$, $90\%$ mass window $[6374, 6534]$) for HQC-1, we investigate how key-conditioned failure moments scale with the standardized local clustering score $z = (\Sintra - \mu_S)/\sigma_S$.
 
-In \texttt{scripts/exp\_priority1\_saddle\_is.c}, we sample $M = 50{,}000$ uniform random HQC-1 keys to estimate $(\mu_S, \sigma_S)$ and the empirical distribution of $z$, select 11 strictly distinct stratified keys spanning $z \in [-2.50, +5.30]$, and run 5 independently seeded tilted swap Metropolis--Hastings chains per key ($\lambda = 0.123$, acceptance rate $0.544$, slices $W \in [6394, 6514]$). On every sampled error vector, we evaluate the exact Rao--Blackwellized $q_i(e_i)$ via~\eqref{eq:walsh_q} and accumulate the elementary symmetric polynomials $Q_1 = \sum_i q_i$, $Q_2 = \sum_{i < j} q_i q_j$, and $Q_3 = \sum_{i < j < \ell} q_i q_j q_\ell$.
+In \texttt{scripts/exp\_priority1\_saddle\_is.c}, we sample $M = 50{,}000$ uniform random HQC-1 keys to estimate $(\mu_S, \sigma_S)$ and the empirical distribution of $z$, select 11 strictly distinct stratified keys spanning $z \in [-2.50, +5.30]$, and run 5 independently seeded tilted swap Metropolis--Hastings chains per key ($\lambda = 0.123$, acceptance rate $0.544$, $1{,}200$ thinned draws/chain at thin $= 300$, slices $W \in [6394, 6514]$). On every sampled error vector, we evaluate the exact Rao--Blackwellized $q_i(e_i)$ via~\eqref{eq:walsh_q} and accumulate the elementary symmetric polynomials $Q_1 = \sum_i q_i$, $Q_2 = \sum_{i < j} q_i q_j$, and $Q_3 = \sum_{i < j < \ell} q_i q_j q_\ell$. Auditing all $11 \times 5 = 55$ chains in \texttt{scripts/exp\_step6\_mcmc\_diag\_and\_tail\_oos.c} confirms strong mixing: Gelman--Rubin split-$\widehat{R}$ (10 half-chains/key) satisfies $\max \widehat{R}(W) = 1.0016$ and $\max \widehat{R}(Q_1) = 1.0009$, and per-chain Geyer initial-positive-sequence effective sample size (out of $1{,}200$ draws) achieves $\mathrm{ESS}(W) \ge 426.0$ (mean $687.8$, $\max |\hat{\rho}_1(W)| = 0.3022$) and $\mathrm{ESS}(Q_1) \ge 563.7$ (mean $1{,}070.9$, $\max |\hat{\rho}_1(Q_1)| = 0.0922$).
 
 To eliminate zero-truncation selection bias, we fit a zero-inclusive log-link quasi-likelihood
 \[
@@ -520,7 +520,7 @@ $+5.30$ & $1.290 \times 10^{-2}$ & $0.9225$ & $0.9240$ & $0.7783$ & $4420$ \\
 \centering
 \caption{Zero-inclusive log-link quasi-likelihood slopes at $W = 6454$ (in-sample 11 stratified keys and out-of-sample 15 independent random keys).}
 \label{tab:moments}
-\small
+\footnotesize\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
 Moment / Contrast & Pooled Estimate & $\mathrm{SE}_{\mathrm{key}}$ (LOO Jackknife) & $\mathrm{SE}_{\mathrm{mcmc}}$ & 95\% $t_{10}$-CI (Cross-Key) \\
@@ -531,9 +531,13 @@ $Q_3$ slope $c_3$ & $0.20481$ & $0.02289$ & $0.03866$ & $[0.15381,\; 0.25581]$ \
 Contrast $c_2 - 2c_1$ & $+0.00026$ & $0.00606$ & $0.00650$ & $[-0.01324,\; +0.01377]$ \\
 Contrast $c_3 - 3c_1$ & $-0.01495$ & $0.02088$ & $0.03769$ & $[-0.06147,\; +0.03157]$ \\
 \midrule
-OOS $c_{1,\mathrm{oos}}$ (15 keys) & $0.09366$ & $0.01660$ & -- & vs.\ in-sample: $z = +1.22$ \\
-OOS $c_{2,\mathrm{oos}}$ (15 keys) & $0.18932$ & $0.02600$ & -- & vs.\ $2c_{1,\mathrm{oos}} = 0.18732$ \\
-OOS $c_{3,\mathrm{oos}}$ (15 keys) & $0.20329$ & $0.07066$ & -- & vs.\ $3c_{1,\mathrm{oos}} = 0.28098$ \\
+OOS $c_{1,\mathrm{oos}}$ (15 bulk keys) & $0.09366$ & $0.01660$ & -- & vs.\ in-sample: $z = +1.22$ \\
+OOS $c_{2,\mathrm{oos}}$ (15 bulk keys) & $0.18932$ & $0.02600$ & -- & vs.\ $2c_{1,\mathrm{oos}} = 0.18732$ \\
+OOS $c_{3,\mathrm{oos}}$ (15 bulk keys) & $0.20329$ & $0.07066$ & -- & vs.\ $3c_{1,\mathrm{oos}} = 0.28098$ \\
+\midrule
+OOS $c_{1,\mathrm{tail}}$ (25 keys, $[-1.55, +5.43]$) & $0.07581$ & $0.00447$ & -- & vs.\ in-sample: $z = +0.52$ \\
+OOS $c_{2,\mathrm{tail}}$ (25 keys, $[-1.55, +5.43]$) & $0.15095$ & $0.01100$ & -- & $c_2 - 2c_1 = -0.00067 \pm 0.00495$ \\
+OOS $c_{3,\mathrm{tail}}$ (25 keys, $[-1.55, +5.43]$) & $0.19809$ & $0.02308$ & -- & $c_3 - 3c_1 = -0.02934 \pm 0.02118$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -544,7 +548,7 @@ OOS $c_{3,\mathrm{oos}}$ (15 keys) & $0.20329$ & $0.07066$ & -- & vs.\ $3c_{1,\m
   \item \textbf{Predominantly sub-binomial second factorial moments.} Across the 11 keys in $W \in [6444, 6464]$, $9/11$ keys exhibit $Q_2$ ratios below $1$ (and $2/11$ above $1$: $z = -2.50$ and $z = +2.03$) relative to both homogeneous $\binom{46}{2}\bar{p}^2$ ($0.7730$ to $1.0426$) and exact per-block inhomogeneous $\sum_{i<j} \hat{p}_i \hat{p}_j$ ($0.7747$ to $1.0442$).
   \item \textbf{Same-baseline inner slack.} At $W = 6454$, the MDS union bound yields $p_{\mathrm{UB}}(6454) = 1.046778 \times 10^{-2}$ ($\log_2 = -6.5779$), whereas the zero-inclusive $z = 0$ baseline estimate (evaluated at the sample mean of $\Sintra$) is $\hat{p}(z=0, 6454) = 8.885404 \times 10^{-3}$ ($\log_2 = -6.8143 \pm 0.0131$ cross-key Jackknife SE), giving $0.2364$ bits of single-block slack.
   \item \textbf{50,000-key empirical MGF dispersion proxy.} Under a 16th-power outer scaling model (motivated by the RS threshold $t+1 = 16$ and the finite-sample Jensen inequality \texttt{jensen\_pow\_avg\_le}), the empirical moment generating function over $50{,}000$ random keys yields $\widehat{J} = \log_2(\E[e^{16 c_1 z}] / (\E[e^{c_1 z}])^{16}) = +1.1255$ bits, with a 2,000-resample bootstrap 95\% CI of $[+0.9850, +1.2806]$ bits propagating both $\mathrm{SE}_{\mathrm{key}}(c_1)$ and key-distribution variance. \emph{Three caveats bound this figure.} First, both the concatenated capacity-exceedance event $F$ ($\ge t+1$ of $n_1$ block failures) and the actual outer RS failure event $D$ are distinct from a literal $16$th power, so $\widehat{J}$ is a dispersion \emph{proxy} rather than a DFR bound. Second, the $16$th-power form extrapolates approximate multiplicative scaling examined only at orders $k \in \{1,2,3\}$. Third, the order-$16$ MGF is tail-dominated ($\mathrm{ESS} = 4643.4 / 50000 \approx 9.3\%$), so the bootstrap CI may understate true tail estimation uncertainty and should be treated as an indicative variability interval rather than a formal coverage guarantee.
-  \item \textbf{Out-of-sample generalization.} On 15 completely independent uniform random HQC-1 keys (separate PRNG seed, unstratified $z \in [-2.30, +1.28]$), evaluating the in-sample model over each key's observed slice weights in $[6444, 6464]$ with zero refitting achieves a window-aligned predictive $R^2 = 0.6196$, and the OOS slope $c_{1,\mathrm{oos}} = 0.09366 \pm 0.01660$ is statistically consistent with the in-sample slope ($z = +1.22$).
+  \item \textbf{Out-of-sample generalization (bulk and high-$z$ tail).} On 15 completely independent uniform random HQC-1 keys (separate PRNG seed, unstratified $z \in [-2.30, +1.28]$), evaluating the frozen in-sample model over $[6444, 6464]$ with zero refitting achieves a window-aligned predictive $R^2 = 0.6196$ ($c_{1,\mathrm{oos}} = 0.09366 \pm 0.01660$, $z = +1.22$). To test the high-$z$ weak-key tail directly with higher statistical power, \texttt{scripts/exp\_step6\_mcmc\_diag\_and\_tail\_oos.c} evaluates an independent 25-key OOS suite (15 bulk + 10 tail-stratified keys from a separate PRNG seed with zero overlap, spanning $z \in [-1.55, +5.43]$, per-chain $\mathrm{ESS}(W) \ge 1524.2$, $\mathrm{ESS}(Q_1) \ge 2496.3$): the frozen in-sample model achieves zero-refit predictive $R^2 = 0.8526$ (RMSE $= 0.0631$ in $\log \hat{p}_{\mathrm{win}}$), with tight high-$z$ tail calibration across the 9 keys at $z \ge +2.0$ (mean observed $\log \hat{p}_{\mathrm{win}} = -4.4310$ vs.\ predicted $-4.4397$, bias $+0.0087$, RMSE $0.0745$), and independent OOS slopes $c_{1,\mathrm{tail}} = 0.07581 \pm 0.00447$ ($z = +0.52$ vs.\ in-sample) and $c_{2,\mathrm{tail}} - 2c_{1,\mathrm{tail}} = -0.00067 \pm 0.00495$.
 \end{enumerate}
 
 % ============================================================================
@@ -670,6 +674,7 @@ All numerical tables and formal proofs in this manuscript are reproducible from 
   \item \textbf{Model~2 full-chain interval certificate (Section~\ref{sec:boss1}, strict-rounding MPFR mode, uniform \& worst-message):} \texttt{clang -O2 -ffp-model=strict -Wall -Wextra -frounding-math -DUSE\_MPFR scripts/certify\_mds\_full\_interval.c -lmpfr -lgmp -lm -o /tmp/certify\_strict \&\& /tmp/certify\_strict} (add \texttt{-DWORST\_MSG} for the universal worst-case fixed-message bound with tie coefficient $254$).
   \item \textbf{MTV vs.\ $\Sintra$ comparison (Section~\ref{sec:spectrum}):} \texttt{clang -O3 scripts/exp\_priority1\_saddle\_mtv.c -lm -o /tmp/exp\_mtv \&\& /tmp/exp\_mtv}
   \item \textbf{Rare-event $Q_1, Q_2, Q_3$ and 15-key OOS (Section~\ref{sec:rare}):} \texttt{clang -O3 scripts/exp\_priority1\_saddle\_is.c -lm -o /tmp/exp\_is \&\& /tmp/exp\_is}
+  \item \textbf{MCMC convergence diagnostics (Split-$\widehat{R}$, ESS) \& 25-key tail-stratified OOS (Section~\ref{sec:rare}):} \texttt{clang -O3 -Wall -Wextra -Werror scripts/exp\_step6\_mcmc\_diag\_and\_tail\_oos.c -lm -o /tmp/exp\_step6 \&\& /tmp/exp\_step6}
   \item \textbf{Constructive legal RS witnesses $m_{\mathrm{opt}}, m_{\mathrm{sa}}$ (Section~\ref{sec:boss2}):} \texttt{clang -O3 -Wall -Wextra scripts/exp\_boss2\_worst\_msg.c -lm -o /tmp/exp\_boss2 \&\& /tmp/exp\_boss2}
   \item \textbf{Cross-block conservation and direct outer RS $D$ vs.\ $F$ (Section~\ref{sec:boss2}):} \texttt{clang -O3 -Wall -Wextra scripts/exp\_step2\_outer\_rs\_d\_vs\_f.c -lm -o /tmp/exp\_step2 \&\& /tmp/exp\_step2}
   \item \textbf{SHAKE256 XOF model verification (Section~\ref{sec:xof_verify}):} \texttt{clang -O3 -Wall -Wextra scripts/exp\_step3\_xof\_model\_verify.c -lm -o /tmp/exp\_step3 \&\& /tmp/exp\_step3}
