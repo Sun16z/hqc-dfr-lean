@@ -45,10 +45,10 @@
 Local Secret-Key Spectra, Decoder Geometry, and Certified Model~2 Bounds in HQC}}
 
 \author{
-  Chi Hsien Hsieh\thanks{Independent researcher. Contact: \texttt{bigchisan@gmail.com}. Artifact repository: \texttt{hqc-dfr-lean} (Lean \texttt{4.37.0-rc1}).}
+  Chi Hsien Hsieh\thanks{Independent researcher. Contact: \texttt{bigchisan@gmail.com}. Public artifact repository (Lean~\texttt{4.37.0-rc1} proofs and C/MPFR/GMP verification code): \url{https://github.com/Sun16z/hqc-dfr-lean}.}
 }
 
-\date{December 7, 2026}
+\date{December 11, 2026}
 
 \begin{document}
 \maketitle
@@ -76,7 +76,7 @@ Three structural phenomena complicate existing HQC DFR analyses:
 \end{enumerate}
 
 \subsection{Contributions}
-This paper makes five reproducible contributions combining pure-kernel Lean~4 algebraic proofs, outward-rounded interval evaluation, and rare-event empirical analysis (archived in \texttt{hqc-dfr-lean}):
+This paper makes five reproducible contributions combining pure-kernel Lean~4 algebraic proofs, outward-rounded interval evaluation, and rare-event empirical analysis (publicly archived at \url{https://github.com/Sun16z/hqc-dfr-lean}):
 \begin{itemize}
   \item \textbf{Zero-stitching Lean~4 three-way counterexample (Section~\ref{sec:witness}).} We formalize HQC-1's literal cyclic convolution in $\F_2[X]/(X^{17669}-1)$, 46-block slicing, bit-exact $\dRM(1,7)$ decoder, and $\F_{256}$ / $\RS[46, 16, 31]$ decoder in Lean~\texttt{4.37.0-rc1}. Without \texttt{sorry}, \texttt{native\_decide}, or custom axioms, the Lean kernel verifies a single fixed-weight witness $(x, y, r_1, r_2, e_1)$ simultaneously refuting pointwise message-independence, pointwise weight-equivalence across equal-weight error vectors, and $F \Rightarrow D$, alongside an unconditional algebraic theorem (\texttt{systematic\_errors\_exceed\_degree\_uncorrectable}) over any field.
   \item \textbf{Exact 1-WHT uniform-message inner failure formula (Section~\ref{sec:walsh}).} For any block error vector $e_i \in \F_2^B$, we prove the exact piecewise uniform-message failure probability (evaluating to $q_i(e_i) = 1 - 2^{-|H(e_i)|}$ in the tie branch) computable in a single 7-stage Walsh--Hadamard transform, prove odd-repetition Walsh non-vanishing (\texttt{odd\_rep\_walsh\_nonzero}) and the bitwise tie-breaking characterization (\texttt{lt\_xor\_iff\_bit\_zero}) in Lean~4, and differentially verify $q_i(e_i)$ against brute-force 256-message decoding across 21,000 blocks with zero mismatches.
@@ -175,6 +175,23 @@ Let $m_0 = \texttt{00}\cdots\texttt{00}$ and $m_1 = \texttt{00}\cdots\texttt{004
   \item \texttt{hqc1\_e2e\_shifted\_m1\_succeeds}: Cyclically shifting $(w_{r_1}, w_{r_2}, w_{e_1})$ by $-11520 \bmod 17669$ preserves all vector weights and total error weight $W = 1668$, moves all $16$ inner errors to parity positions $[0, 15]$, and $\RS$ recovers $m_1$ intact.
 \end{enumerate}
 \end{theorem}
+
+\begin{proof}
+Define the explicit support sets in $\Z/17669\Z$ (formalized verbatim in \texttt{HqcDfr/Witness.lean}):
+\begin{align*}
+  w_x &= \{64, \dots, 113\} \cup \{192, \dots, 208\} \quad (|w_x| = 67), & w_y &= w_x + 1 \pmod{17669}, \\
+  w_{\mathrm{com}} &= \{500, \dots, 559\} \quad (|w_{\mathrm{com}}| = 60), & w_{\mathrm{base}} &= \{384(30 + i) : 0 \le i \le 15\}, \\
+  w_{r_2} &= w_{\mathrm{com}} \cup w_{\mathrm{base}} \quad (|w_{r_2}| = 76), & w_{r_1} &= (w_{\mathrm{com}} \cup (w_{\mathrm{base}} + 128)) - 1 \pmod{17669}, \\
+  w_{e_1} &= \{0, \dots, 71\} \cup \{45 \cdot 384 + 64 + j : 0 \le j \le 3\} \quad (|w_{e_1}| = 76).
+\end{align*}
+All five index lists are strictly increasing inside $[0, 17669)$ with exact HQC-1 weights $(67, 67, 76, 76, 76)$. In $\F_2[X]/(X^{17669} - 1)$, $w_y = X w_x$ and $w_{r_1} = X^{-1}(w_{\mathrm{com}} + X^{128} w_{\mathrm{base}})$, so the $60$ common shifts cancel identically:
+\[
+  w_x \cdot w_{r_2} + w_y \cdot w_{r_1} = w_x \cdot (1 + X^{128}) w_{\mathrm{base}}.
+\]
+Since $w_x$ is supported on $[64, 113] \cup [192, 208]$ and $w_x + 128$ on $[192, 241] \cup [320, 336]$, their intersection is $[192, 208]$ (size $17$), so the intra-block mask $M_{100} = w_x \triangle (w_x + 128) = [64, 113] \cup [209, 241] \cup [320, 336] \subset [0, 384)$ has Hamming weight $67 + 67 - 2 \cdot 17 = 100$. Because the $16$ base offsets $384(30+i)$ are separated by $384$ and $45 \cdot 384 + 336 = 17616 < 17664$, the resulting error vector $e = w_x(1 + X^{128})w_{\mathrm{base}} + w_{e_1}$ vanishes on blocks $1, \dots, 29$ and on the $5$ truncated tail bits $[17664, 17668]$, equals $M_{72} = [0, 71]$ (weight $72$) on block~$0$, equals $M_{100}$ (weight $100$) on blocks $30, \dots, 44$, and equals $M_{96} = M_{100} \setminus \{64, 65, 66, 67\}$ (weight $96$) on block~$45$, giving total weight $W = 72 + 15 \cdot 100 + 96 = 1668$.
+
+On block~$0$, weight $72 < d/2 = 96$ is strictly within the unique decoding radius of $\dRM(1, 7)[384, 8, 192]$, so block~$0$ decodes error-free for both $m_0$ and $m_1$. Every bit of $M_{100}$ lies inside the support of $c(\texttt{0x40})$ (the duplicated indicator of bit~$6$ in each $128$-bit repetition, weight $192$): hence on blocks $30, \dots, 44$, $\mathrm{wt}(M_{100} \oplus c(\texttt{0x40})) = 192 - 100 = 92 < 100$, so $\dRM$ flips each byte by $\texttt{0x40}$, creating $15$ systematic inner errors. On block~$45$, $M_{96}$ likewise lies inside the support of $c(\texttt{0x40})$ and has weight $96$, so $\mathrm{wt}(M_{96} \oplus c(\texttt{0x40})) = 192 - 96 = 96 = \mathrm{wt}(M_{96})$, forming an exact $96$-vs-$96$ two-way Hadamard tie between $\texttt{0x00}$ and $\texttt{0x40}$ ($|h[0]| = |h[\texttt{0x40}]| = 96$). By first-peak tie-breaking~\eqref{eq:first_peak}, $\texttt{0x00} < \texttt{0x40}$ wins: (1)~for $m_0$ (final byte $\texttt{0x00}$), block~$45$ decodes correctly, leaving $15 = t$ inner errors which $\RS[46, 16, 31]$ corrects exactly; (2)~for $m_1$ (final byte $\texttt{0x40}$), block~$45$ decodes to $\texttt{0x00}$, yielding $16 > t$ systematic inner errors, which by Theorem~\ref{thm:rs_uncorr} cannot all be located by any degree-$\le 15$ locator polynomial (direct Berlekamp--Massey evaluation gives zero systematic roots and fails); (3)~cyclically shifting $(w_{r_1}, w_{r_2}, w_{e_1})$ by $\Delta = -11520 \equiv 6149 \pmod{17669}$ shifts $e$ cyclically by $-30 \cdot 384$ without losing any bits to the $5$-bit zero tail, preserving all vector weights and $W = 1668$, relocating blocks $[30, 45]$ to parity positions $[0, 15]$ and $M_{72}$ to parity position~$16$ (shifted by $5$ bits, still weight $72 < 96$), while all $16$ systematic blocks $[30, 45]$ become error-free; Berlekamp--Massey produces zero systematic roots and $\RS$ outputs the uncorrupted systematic bytes $m_1$ intact. Every finite-field and bit-level step is machine-checked in the Lean~4 kernel by \texttt{hqc1\_e2e\_m0\_succeeds}, \texttt{hqc1\_e2e\_m1\_fails}, and \texttt{hqc1\_e2e\_shifted\_m1\_succeeds}.
+\end{proof}
 
 \begin{remark}[Scope of Kernel-Verified Deterministic Witnesses]
 Theorem~\ref{thm:e2e} serves as a kernel-verified deterministic test vector within the ideal fixed-weight HQC-PKE algebraic model illustrating (C1) pointwise message-dependence (parts~1--2 differ only in $m$), (C2) pointwise weight- and shift-non-invariance of the concatenated decoder map (parts~2--3 are exact cyclic shifts with identical component weights and total weight $W = 1668$ yet opposite outer outcomes), and (C3) $F \land \neg D$ (part~3 incurs $16 > t$ parity-block errors yet still recovers $m_1$ intact). We emphasize that the official specification relies only on $D \Rightarrow F$ (not $F \Rightarrow D$) and on the distributional radial-symmetry assumption of Spec~Lemma~6.2 (which Theorem~\ref{thm:e2e} does \emph{not} refute); XOF-seed reachability and probabilistic DFR bounds are separate questions addressed in Sections~\ref{sec:boss1}--\ref{sec:boss2}.
@@ -309,6 +326,22 @@ Represent a nonnegative polynomial $P(X) \bmod X^L$ as $2^{e_P}(C_P(X) + T_P(X))
 \end{enumerate}
 \end{lemma}
 
+\begin{proof}
+(1)~Scaling every coefficient of $C_P$ and $t_P$ by $2^{-\Delta}$ while incrementing $e_P \leftarrow e_P + \Delta$ is exact for normal IEEE-754 floats and rounds upward for subnormals under \texttt{FE\_UPWARD}, so $2^{e_P}(C_P + T_P)$ never decreases coefficientwise. Moving any pruned term $c_i X^i$ ($c_i \ge 0$) from $C_P$ into $T_P$ leaves $C_P + T_P$ unchanged while increasing $\|T_P\|_1$ by $c_i$, which is upper-bounded by updating $t_P \leftarrow t_P + c_i$ under \texttt{FE\_UPWARD}.
+
+(2)~Let $P_a \equiv 2^{e_a}(C_a + T_a)$ and $P_b \equiv 2^{e_b}(C_b + T_b) \pmod{X^L}$ with nonnegative coefficients. Because all terms have degree $\ge 0$, no monomial of degree $\ge L$ can contribute to any coefficient of degree $< L$ in $P_a P_b$. Writing $(C_a + T_a)(C_b + T_b) \bmod X^L = (C_a C_b \bmod X^L) + T_{\mathrm{out}}$ with $T_{\mathrm{out}} = (T_a C_b + C_a T_b + T_a T_b) \bmod X^L$, nonnegativity and Young's $\ell_1$ convolution inequality give
+\[
+  \|T_{\mathrm{out}}\|_1 \le \|T_a C_b\|_1 + \|C_a T_b\|_1 + \|T_a T_b\|_1 \le t_a \|C_b\|_1 + t_b \|C_a\|_1 + t_a t_b.
+\]
+Evaluating $C_a C_b \bmod X^L$ and the right-hand side under \texttt{FE\_UPWARD} preserves coefficientwise upper bounds.
+
+(3)~For any $r < L$, expanding $[y^r](C_O + T_O)(C_E + T_E)$ yields
+\[
+  \sum_{k=0}^r C_O[k] C_E[r-k] + \sum_{k=0}^r T_O[k] C_E[r-k] + \sum_{k=0}^r C_O[k] T_E[r-k] + \sum_{k=0}^r T_O[k] T_E[r-k].
+\]
+Since $C_O, C_E, T_O, T_E$ are nonnegative with $\|C_O\|_\infty, \|C_E\|_\infty \le 1$, H\"older's inequality bounds the three remainder sums by $\|T_O\|_1 \|C_E\|_\infty \le t_O$, $\|C_O\|_\infty \|T_E\|_1 \le t_E$, and $\|T_O\|_1 \|T_E\|_1 \le t_O t_E$, respectively.
+\end{proof}
+
 Evaluating~\eqref{eq:spec_eq8} over a finite window $m \in [m_{\mathrm{lo}}, m_{\mathrm{hi}}]$ leaves omitted tail probability mass $\varepsilon_m = \Pr(M < m_{\mathrm{lo}} \mid S = s) + \Pr(M > m_{\mathrm{hi}} \mid S = s)$. Attempting to bound $\varepsilon_m$ by $1 - \sum_m \mathrm{pr\_t\_lo}[m]$ conflates true omitted mass with accumulated interval width ($\sim 10^{-6}$), destroying cryptographic tightness. The following bivariate Chernoff lemma separates them cleanly.
 
 \begin{lemma}[Bivariate Generating-Function Chernoff Tail Bound]
@@ -442,6 +475,30 @@ Consequently, for any two keys $K_1, K_2$ satisfying
 the exact variance functional is strictly ordered: $\Vintra(K_1) < \Vintra(K_2)$.
 \end{theorem}
 
+\begin{proof}
+For any $c_x, c_y \in \mathbb{N}$, substituting $\chi(c) = \chi_0 + s c + \rho(c)$ and expanding the product directly gives
+\[
+  \chi(c_x)\chi(c_y) = \chi_0^2 + \chi_0 s (c_x + c_y) + P(c_x, c_y).
+\]
+Multiplying by $\alpha_e/4$, subtracting $m_0^2/4$, and substituting $\gamma_0^{\mathrm{ex}} = \frac{1}{4}(\alpha_e \chi_0^2 - m_0^2)$ and $\beta_{\mathrm{ex}} = \frac{1}{4}\alpha_e \chi_0 s$ yields
+\[
+  \gamma_{x,y}(d) = \gamma_0^{\mathrm{ex}} + \beta_{\mathrm{ex}}\bigl(A_x(d) + A_y(d)\bigr) + \frac{\alpha_e}{4} P(A_x(d), A_y(d)).
+\]
+Substituting into $\Vintra(x, y) = B\gamma_0 + 2\sum_{d=1}^{B-1}(B-d)\gamma_{x,y}(d)$ and applying $2\sum_{d=1}^{B-1}(B-d) = B(B-1)$ together with the definition~\eqref{eq:s_intra} of $\Sintra(x, y)$ establishes the exact identity~\eqref{eq:exact_bridge}.
+
+Next, since $c_x, c_y \ge 0$ and $|\rho(c)| \le b(c)$, the triangle inequality applied to $P(c_x, c_y)$ gives
+\begin{align*}
+  |P(c_x, c_y)| &\le s^2 c_x c_y + |\chi_0 + s c_y|\,|\rho(c_x)| + |\chi_0 + s c_x|\,|\rho(c_y)| + |\rho(c_x)|\,|\rho(c_y)| \\
+  &\le s^2 c_x c_y + (|\chi_0| + |s| c_y)\,b(c_x) + (|\chi_0| + |s| c_x)\,b(c_y) + b(c_x) b(c_y) = \eta_{\mathrm{quad}}(c_x, c_y).
+\end{align*}
+Because $\alpha_e \ge 0$ and $B - d > 0$ for all $1 \le d \le B - 1$, summing over $d$ yields $|R(x, y)| \le \varepsilon_{\mathrm{quad}}(x, y)$. Finally, subtracting~\eqref{eq:exact_bridge} for $K_1$ from $K_2$ cancels the key-independent constant $B\gamma_0 + B(B-1)\gamma_0^{\mathrm{ex}}$:
+\begin{align*}
+  \Vintra(K_2) - \Vintra(K_1) &= 2\beta_{\mathrm{ex}}\bigl(\Sintra(K_2) - \Sintra(K_1)\bigr) + R(K_2) - R(K_1) \\
+  &\ge 2\beta_{\mathrm{ex}}\bigl(\Sintra(K_2) - \Sintra(K_1)\bigr) - \bigl(\varepsilon_{\mathrm{quad}}(K_1) + \varepsilon_{\mathrm{quad}}(K_2)\bigr) > 0.
+\end{align*}
+Hence $\Vintra(K_1) < \Vintra(K_2)$.
+\end{proof}
+
 Note that $\eta_{\mathrm{quad}}(c_x, c_y)$ retains the single-support nonlinear terms $b(c_x)$ and $b(c_y)$ even when $c_x c_y = 0$ (e.g.\ at $(c_x, c_y) = (2, 0)$, $P(2, 0) = \chi_0 \rho(2) \approx 2.997 \times 10^{-5} > 0$). To eliminate all floating-point rounding uncertainty in Theorem~\ref{thm:exact_bridge} across all three NIST HQC v5.1 parameter sets, \texttt{scripts/exp\_step5\_exact\_bridge\_gmp.c} evaluates $\chi(c)$, $M_2$, $C_{\mathrm{ex}}$, $2\beta_{\mathrm{ex}}$, every pair envelope $\eta_{\mathrm{quad}}(c_x, c_y)$, and per-key $(R(K), \varepsilon_{\mathrm{quad}}(K))$ in exact GMP rational arithmetic (\texttt{mpq\_t}), checking all $(w+1)^2$ collision pairs exhaustively ($32{,}717$ pairs in total across HQC-1/3/5) with \textbf{0 violations} (Table~\ref{tab:gmp_bridge}). On the $10{,}000$ 32-byte-seed \texttt{SampleSupport1} HQC-1 keys of Section~\ref{sec:xof_verify}, IEEE-754 \texttt{double} evaluation matches exact GMP rational arithmetic to all reported digits: $|R(K)|$ averages $0.13561$ (sample $\max = 0.31097$, per-key $\max |R(K)|/\Vintra(K) = 0.3217\%$) and $\varepsilon_{\mathrm{quad}}(K)$ averages $0.16881$ (sample $\max = 0.39037$). \emph{Among these $10{,}000$ evaluated HQC-1 keys}, the largest observed envelope yields a sufficient pairwise ranking gap of $\Delta \Sintra > 925.5$ ($0.3084\sigma$); for arbitrary new key pairs $(K_1, K_2)$ (including adversarial extreme supports where $\varepsilon_{\mathrm{quad}}$ can be much larger), one evaluates $\varepsilon_{\mathrm{quad}}(K_1) + \varepsilon_{\mathrm{quad}}(K_2)$ directly.
 
 \begin{table}[ht]
@@ -469,6 +526,14 @@ For any nonempty finite sample space $\Omega$, any statistic $X : \Omega \to \Q$
 which is monotone non-decreasing in $V \ge 0$. Combining Theorems~\ref{thm:exact_bridge} and~\ref{thm:cantelli} maps any upper bound on $\Sintra(x, y)$ and $\varepsilon_{\mathrm{quad}}(x, y)$ to an explicit polynomial upper bound on block-weight tails; note that monotonicity of an upper bound in $V$ does not by itself prove that the true decoding failure probability increases with $V$, nor does a one-sided Chebyshev inequality provide an exponential cryptographic DFR bound.
 \end{theorem}
 
+\begin{proof}
+Set $Y = X - \mu$, so $\E[Y] = 0$ and $\E[Y^2] = V \ge 0$. For any $u \ge 0$ and every $\omega \in \Omega$, the event $Y(\omega) \ge \delta$ implies $Y(\omega) + u \ge \delta + u > 0$, hence $(Y(\omega) + u)^2 \ge (\delta + u)^2 \mathbf{1}[Y(\omega) \ge \delta]$. Averaging over the finite sample space $\Omega$ gives
+\[
+  V + u^2 = \E[(Y + u)^2] \ge (\delta + u)^2 \Pr[Y \ge \delta].
+\]
+Setting $u = V / \delta \ge 0$ yields $V + V^2/\delta^2 = V(V + \delta^2)/\delta^2$ and $(\delta + V/\delta)^2 = (V + \delta^2)^2/\delta^2$, so dividing by $(\delta + u)^2 > 0$ produces $\Pr[X - \mu \ge \delta] \le V / (V + \delta^2)$. Finally, since $V / (V + \delta^2) = 1 - \delta^2 / (V + \delta^2)$ with $\delta^2 > 0$, the bound is strictly increasing (hence monotone non-decreasing) in $V \ge 0$.
+\end{proof}
+
 \begin{theorem}[Negative Cross-Block Covariance Conservation (\texttt{fixed\_total\_weight\_crossBlock\_cov\_neg})]
 \label{thm:cross_cov}
 Conditioned on any fixed total truncated error weight $W_{\mathrm{tot}}$ (so $\sum_{b=0}^{n_1 - 1} W_b(\omega) = W_{\mathrm{tot}}$ for every $\omega \in \Omega$),
@@ -476,6 +541,14 @@ Conditioned on any fixed total truncated error weight $W_{\mathrm{tot}}$ (so $\s
   \sum_{b_1 = 0}^{n_1 - 1} \sum_{b_2 \neq b_1} \mathrm{Cov}(W_{b_1}, W_{b_2}) = -\sum_{b=0}^{n_1 - 1} \Var(W_b) \le 0.
 \]
 \end{theorem}
+
+\begin{proof}
+Because $\sum_{b=0}^{n_1 - 1} W_b(\omega) = W_{\mathrm{tot}}$ is constant on $\Omega$, its variance vanishes identically:
+\[
+  0 = \Var\!\left(\sum_{b=0}^{n_1 - 1} W_b\right) = \sum_{b=0}^{n_1 - 1} \Var(W_b) + \sum_{b_1 = 0}^{n_1 - 1} \sum_{b_2 \neq b_1} \mathrm{Cov}(W_{b_1}, W_{b_2}).
+\]
+Rearranging gives $\sum_{b_1 \neq b_2} \mathrm{Cov}(W_{b_1}, W_{b_2}) = -\sum_{b=0}^{n_1 - 1} \Var(W_b) \le 0$, since every $\Var(W_b) \ge 0$.
+\end{proof}
 
 Theorem~\ref{thm:cross_cov} proves parameter-free that on any fixed-$W$ conditional space, higher average conditional intra-block variance $\overline{\Var}(W_b \mid x, y, W)$ corresponds identically to more negative average cross-block \emph{weight} covariance $\overline{\mathrm{Cov}}(W_{b_1}, W_{b_2} \mid x, y, W) = -\frac{1}{n_1 - 1}\overline{\Var}(W_b \mid x, y, W)$. We note two boundaries: Theorem~\ref{thm:exact_bridge} orders the \emph{unconditional} variance $\Vintra(x, y)$ rather than the fixed-$W$ conditional variance, and negative block-weight covariance does not mathematically force binary failure indicators $q_i(e_i)$ to be negatively correlated; rather, it provides a structural mechanism consistent with the predominantly sub-binomial $Q_2$ ratios observed in Table~\ref{tab:strat11}.
 
@@ -667,7 +740,7 @@ Running \texttt{./scripts/audit.sh} verifies zero occurrences of \texttt{sorry},
 \section{Reproducibility and Artifact Commands}
 \label{app:repro}
 
-All numerical tables and formal proofs in this manuscript are reproducible from the frozen \texttt{hqc-dfr-lean} artifact (Lean~\texttt{4.37.0-rc1}; public repository and archival DOI to be linked with the ePrint release; available on request from the author during review) using the following commands:
+All numerical tables and formal proofs in this manuscript are publicly reproducible from \url{https://github.com/Sun16z/hqc-dfr-lean} (Lean~\texttt{4.37.0-rc1}) using the following commands:
 \begin{itemize}
   \item \textbf{Lean~4 pure-kernel audit (Sections~\ref{sec:witness}--\ref{sec:spectrum}):} \texttt{./scripts/audit.sh}
   \item \textbf{Exact 1-WHT differential check (Section~\ref{sec:walsh}):} \texttt{clang -O3 scripts/verify\_walsh\_q.c -lm -o /tmp/verify\_walsh\_q \&\& /tmp/verify\_walsh\_q}
