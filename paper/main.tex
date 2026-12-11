@@ -179,9 +179,12 @@ Let $m_0 = \texttt{00}\cdots\texttt{00}$ and $m_1 = \texttt{00}\cdots\texttt{004
 \begin{proof}
 Define the explicit support sets in $\Z/17669\Z$ (formalized verbatim in \texttt{HqcDfr/Witness.lean}):
 \begin{align*}
-  w_x &= \{64, \dots, 113\} \cup \{192, \dots, 208\} \quad (|w_x| = 67), & w_y &= w_x + 1 \pmod{17669}, \\
-  w_{\mathrm{com}} &= \{500, \dots, 559\} \quad (|w_{\mathrm{com}}| = 60), & w_{\mathrm{base}} &= \{384(30 + i) : 0 \le i \le 15\}, \\
-  w_{r_2} &= w_{\mathrm{com}} \cup w_{\mathrm{base}} \quad (|w_{r_2}| = 76), & w_{r_1} &= (w_{\mathrm{com}} \cup (w_{\mathrm{base}} + 128)) - 1 \pmod{17669}, \\
+  w_x &= \{64, \dots, 113\} \cup \{192, \dots, 208\} \quad (|w_x| = 67), \\
+  w_y &= w_x + 1 \pmod{17669} \quad (|w_y| = 67), \\
+  w_{\mathrm{com}} &= \{500, \dots, 559\} \quad (|w_{\mathrm{com}}| = 60), \\
+  w_{\mathrm{base}} &= \{384(30 + i) : 0 \le i \le 15\}, \\
+  w_{r_2} &= w_{\mathrm{com}} \cup w_{\mathrm{base}} \quad (|w_{r_2}| = 76), \\
+  w_{r_1} &= (w_{\mathrm{com}} \cup (w_{\mathrm{base}} + 128)) - 1 \pmod{17669} \quad (|w_{r_1}| = 76), \\
   w_{e_1} &= \{0, \dots, 71\} \cup \{45 \cdot 384 + 64 + j : 0 \le j \le 3\} \quad (|w_{e_1}| = 76).
 \end{align*}
 All five index lists are strictly increasing inside $[0, 17669)$ with exact HQC-1 weights $(67, 67, 76, 76, 76)$. In $\F_2[X]/(X^{17669} - 1)$, $w_y = X w_x$ and $w_{r_1} = X^{-1}(w_{\mathrm{com}} + X^{128} w_{\mathrm{base}})$, so the $60$ common shifts cancel identically:
