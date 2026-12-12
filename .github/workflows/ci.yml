@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  static-lean-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check forbidden Lean keywords
+        run: |
+          if grep -rnE '^[[:space:]]*[^-/].*\b(sorry|native_decide|axiom|admit)\b' HqcDfr/ HqcDfr.lean; then
+            echo "ERROR: Forbidden keyword found in Lean code!"
+            exit 1
+          fi
+          echo "PASS: Zero sorry / native_decide / axiom / admit in Lean code."
+
+  c-verifiers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run C verification suite
+        run: |
+          make check-c
+          make clean
