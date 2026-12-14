@@ -1,4 +1,6 @@
-# hqc-dfr-lean
+# HQC Decryption Failure Rate: Lean 4 Formalization & Model 2 Numerical Audit
+
+**TL;DR:** Machine-checked HQC-1 decryption-failure counterexample and outward-rounded Model 2 DFR auditing for NIST HQC — zero `sorry`, zero `native_decide`, zero custom axioms in the verified core.
 
 Lean `4.37.0-rc1` formalization, partial outward-rounded Model 2 numerical auditing, and key-conditioned rare-event analysis of **NIST HQC (2026-10-12 / v5.1)** Decryption Failure Rate (DFR) modeling.
 
@@ -81,3 +83,11 @@ Expected result:
 - `scripts/exp_priority1_saddle_mtv.c`, `scripts/exp_priority1_saddle_is.c`: Model 2 MDS maximizer $\widehat{W}^\star$, MTV (2025/2218) correlation analysis, zero-inclusive $Q_1/Q_2/Q_3$ quasi-likelihood at $W = 6454$, bootstrap empirical MGF, and 15-key out-of-sample validation.
 - `scripts/exp_track2_spectrum.c`, `scripts/exp_track2_jensen.c`, `scripts/exp_track2_condW_tail.c`: Bulk intra-block spectrum, Model 1 Jensen dispersion, and fixed-$W$ tail experiments.
 - `scripts/audit_model2.c`, `scripts/sim_hqc1_full_audit.c`, `scripts/sim_perkey_hqc.c`: Independent Model 2 audit and unmodified HQC-1 Monte Carlo harnesses.
+
+## How to cite
+
+Chi Hsien Hsieh. *HQC Decryption Failure Rate: Lean 4 Formalization & Model 2 Numerical Audit*. GitHub repository: https://github.com/Sun16z/hqc-dfr-lean
+
+## License
+
+See `LICENSE` in this repository.
