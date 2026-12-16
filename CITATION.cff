@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "Please use the following metadata to cite this work."
+type: software
+title: "HQC Decryption Failure Rate: Lean 4 Formalization & Model 2 Numerical Audit"
+authors:
+  - family-names: "Hsieh"
+    given-names: "Chi Hsien"
+    orcid: "https://orcid.org/0009-0008-2077-3920"
+repository-code: "https://github.com/Sun16z/hqc-dfr-lean"
